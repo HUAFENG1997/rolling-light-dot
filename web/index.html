@@ -2085,7 +2085,8 @@
     var k1 = Math.min(1, kk);
     __bgFlowT += sdt * (0.62 + ek * 1.25 + k1 * 0.28 + odo * 0.55);
     var ft = __bgFlowT;
-    var par = reduceMotion ? 0 : clamp(bgParX, -1, 1);
+    // 背景不再跟随小球横向位置做视差（原先小球左右摆动会带动整片背景平移，观感上像背景被小球拖着走）
+    var par = 0;
 
     function rnd(n) { var x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
     function mkLG(x0, y0, x1, y1, stops) {
