@@ -1,0 +1,4 @@
+page {
+  background: #1a1a2e;
+  height: 100%;
+}

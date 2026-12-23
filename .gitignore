@@ -1,0 +1,6 @@
+# 只跟踪当前游戏：小程序 miniprogram/ 与网页版 web/
+# 其余（废弃的 Godot 旧工程、WorkBuddy 内部目录等）不入库
+/*
+!/.gitignore
+!/miniprogram/
+!/web/

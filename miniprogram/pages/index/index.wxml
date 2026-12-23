@@ -1,0 +1,9 @@
+<view class="page">
+  <!-- 所有界面（HUD、开始/结算面板、过载按钮、升级横幅）都由 game.js 直接画在 canvas 上：
+       小程序 canvas 在模拟器里会盖住普通 view，画在 canvas 里模拟器和真机表现一致 -->
+  <canvas type="2d" id="gameCanvas" class="game-canvas"
+          bindtouchstart="onTouchStart"
+          bindtouchmove="onTouchMove"
+          bindtouchend="onTouchEnd"
+          bindtouchcancel="onTouchEnd"></canvas>
+</view>

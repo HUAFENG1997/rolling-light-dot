@@ -1,0 +1,21 @@
+page {
+  background: #12122a;
+  height: 100%;
+}
+
+.page {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  background: #12122a;
+  overflow: hidden;
+}
+
+.game-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
