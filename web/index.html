@@ -31,6 +31,10 @@
   .rush-chip { position: absolute; top: calc(var(--safe-t) + 84px); left: 50%; transform: translateX(-50%) scale(.88); z-index: 6; padding: 2px 13px 2px 15px; font-size: 11px; font-weight: 900; letter-spacing: 2px; color: #04121a; background: linear-gradient(90deg, #43f3ff, #9d8cff 55%, #ff5ce1); border: 1px solid rgba(255,255,255,.5); clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%); opacity: 0; pointer-events: none; white-space: nowrap; transition: opacity .25s, transform .25s; box-shadow: 0 0 16px rgba(67,243,255,.55); }
   .rush-chip.on { opacity: 1; transform: translateX(-50%) scale(1); }
   .rush-chip b { color: #fff; text-shadow: 0 0 8px rgba(255,255,255,.85); }
+  .run-chip { position: absolute; top: calc(var(--safe-t) + 78px); left: calc(var(--safe-l) + 20px); z-index: 7; padding: 3px 9px; border-radius: 10px; background: rgba(10,10,26,.72); border: 1px solid rgba(255,209,102,.35); font-size: 10px; font-weight: 800; color: #ffd166; letter-spacing: 1px; opacity: 0; transform: translateY(-3px); transition: opacity .2s, transform .2s; pointer-events: none; white-space: nowrap; }
+  #stage.running .run-chip { opacity: 1; transform: translateY(0); }
+  #stage.paused .rush-chip { opacity: 0; }
+  .run-chip.rush { color: #7df9ff; border-color: rgba(67,243,255,.45); background: rgba(6,14,30,.78); }
   @keyframes cPop { 0% { transform: scale(1.75); } 100% { transform: scale(1); } }
   .level-banner { position: absolute; top: calc(var(--safe-t) + 116px); left: 16px; right: 16px; margin: 0 auto; max-width: calc(100% - 32px); text-align: center; z-index: 9; pointer-events: none; opacity: 0; padding: 8px 14px 9px; border-radius: 14px; background: linear-gradient(180deg, rgba(8,8,22,.84), rgba(8,8,22,.62)); border: 1px solid rgba(255,209,102,.2); }
   .level-banner .t { font-size: clamp(24px, 8vw, 38px); font-weight: 900; letter-spacing: clamp(1px, 1.2vw, 5px); line-height: 1.1; color: #fff; text-shadow: 0 2px 12px rgba(0,0,0,.85), 0 0 22px rgba(255,209,102,.8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -63,20 +67,66 @@
   }
   .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(8, 8, 22, 0.86); z-index: 10; opacity: 1; transition: opacity .25s; }
   .overlay.hide { opacity: 0; pointer-events: none; }
-  .panel { width: 82%; max-width: 340px; padding: 36px 26px; background: #1f1f42; border: 1px solid #31316a; border-radius: 24px; display: flex; flex-direction: column; align-items: center; box-shadow: 0 20px 50px rgba(0,0,0,.45); }
-  .panel h1 { font-size: 28px; color: #fff; margin-bottom: 18px; letter-spacing: 2px; }
-  .panel p { font-size: 14px; color: #a3a6c9; line-height: 1.7; text-align: center; }
-  .panel .big { font-size: 60px; font-weight: 800; color: #ffd166; margin: 8px 0 2px; font-variant-numeric: tabular-nums; }
-  .panel .tag { font-size: 13px; color: #7ef0c0; margin-bottom: 6px; height: 18px; }
-  .panel .lvline { font-size: 12px; color: #8d90bb; margin-top: 4px; letter-spacing: 1px; }
-  .btn { margin-top: 26px; padding: 0 42px; height: 50px; border: none; border-radius: 25px; background: linear-gradient(135deg, #6c63ff, #8f7dff); color: #fff; font-size: 17px; font-weight: 700; letter-spacing: 2px; cursor: pointer; box-shadow: 0 8px 20px rgba(108,99,255,.4); }
-  .btn:active { transform: scale(.96); }
-  .btn.ghost { margin-top: 12px; height: 44px; font-size: 15px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); box-shadow: none; color: #c9cdf0; }
-  .tip { margin-top: 18px; font-size: 12px; color: #8b8fb5; text-align: center; line-height: 1.6; }
-  .orb-pick { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 12px; }
-  .orb-pick .lbl { font-size: 12px; color: #9aa0c8; margin-right: 2px; }
-  .orb-pick button { padding: 6px 11px; border-radius: 14px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.05); color: #a3a6c9; font-size: 12px; font-weight: 600; cursor: pointer; font-family: inherit; }
-  .orb-pick button.on { background: rgba(255,209,102,.22); border-color: rgba(255,209,102,.9); color: #ffd166; }
+  .panel { width: 88%; max-width: 352px; max-height: calc(100% - 28px); overflow-y: auto; scrollbar-width: none; padding: 22px 20px 18px; background: linear-gradient(180deg, #23234c, #1a1a3a); border: 1px solid rgba(255,209,102,.14); border-radius: 24px; display: flex; flex-direction: column; align-items: center; box-shadow: 0 20px 50px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.06); }
+  .panel::-webkit-scrollbar { display: none; }
+  .panel h1 { font-size: 25px; color: #fff; margin-bottom: 6px; letter-spacing: 3px; text-align: center; }
+  .panel .lead { font-size: 12.5px; color: #a3a6c9; line-height: 1.65; text-align: center; }
+  .panel .big { font-size: 58px; font-weight: 800; color: #ffd166; margin: 2px 0 0; font-variant-numeric: tabular-nums; text-shadow: 0 0 24px rgba(255,190,80,.25); }
+  .panel .tag { font-size: 13px; color: #7ef0c0; margin-bottom: 2px; height: 18px; }
+  .panel .lvline { font-size: 12px; color: #8d90bb; margin-top: 2px; letter-spacing: 1px; }
+  .btn { width: 100%; margin-top: 14px; padding: 0 18px; height: 50px; border: none; border-radius: 25px; background: linear-gradient(135deg, #6c63ff, #8f7dff); color: #fff; font-size: 16px; font-weight: 800; letter-spacing: 1px; cursor: pointer; font-family: inherit; box-shadow: 0 8px 20px rgba(108,99,255,.4); transition: transform .12s, box-shadow .18s, background .18s, border-color .18s, color .18s; }
+  .btn:active { transform: scale(.97); }
+  .btn.primary { background: linear-gradient(135deg, #ffd166, #ff9f43); color: #2a1206; box-shadow: 0 8px 22px rgba(255,150,60,.3); }
+  .btn.primary:active { box-shadow: 0 4px 12px rgba(255,150,60,.24); }
+  .btn.ghost { margin-top: 10px; height: 46px; font-size: 14px; font-weight: 700; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.14); box-shadow: none; color: #c9cdf0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; }
+  .btn.ghost:active { background: rgba(255,255,255,.1); }
+  .btn.ghost small { font-size: 10px; font-weight: 600; color: #8f93bc; letter-spacing: 0; line-height: 1.2; }
+  .btn.small { height: 40px; font-size: 13px; margin-top: 10px; }
+  .menu-note { width: 100%; margin: 4px 0 2px; padding: 7px 10px; border-radius: 11px; background: rgba(126,240,192,.08); border: 1px solid rgba(126,240,192,.25); color: #9be9c9; font-size: 11.5px; line-height: 1.45; text-align: center; }
+  .pick-block { width: 100%; margin-top: 11px; }
+  .pick-title { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 11px; font-weight: 700; color: #9aa0c8; letter-spacing: 2px; }
+  .pick-title::before { content: ''; width: 3px; height: 10px; border-radius: 2px; background: #ffd166; opacity: .85; }
+  .mode-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+  .mode-card { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 8px 9px 8px; min-height: 84px; border-radius: 14px; border: 1.5px solid rgba(255,255,255,.12); background: rgba(255,255,255,.045); color: #c9cdf0; cursor: pointer; font-family: inherit; text-align: left; transition: border-color .16s, background .16s, box-shadow .16s, transform .12s; }
+  .mode-card:active { transform: scale(.97); }
+  .mode-top { display: flex; align-items: center; justify-content: space-between; height: 20px; margin-bottom: 2px; }
+  .mode-ico { width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,.08); color: #a3a6c9; transition: background .16s, color .16s; }
+  .mode-ico svg { display: block; }
+  .mode-check { font-size: 10px; font-weight: 800; color: #ffd166; opacity: 0; transition: opacity .16s; white-space: nowrap; }
+  .mode-name { font-size: 13px; font-weight: 800; color: #e6e6ff; letter-spacing: .2px; line-height: 1.3; }
+  .mode-desc { font-size: 10px; color: #8f93bc; line-height: 1.4; margin-top: 1px; }
+  .mode-card.on { border-color: #ffd166; background: linear-gradient(160deg, rgba(255,209,102,.20), rgba(255,138,60,.07)); box-shadow: 0 0 0 1px rgba(255,209,102,.22), 0 6px 18px rgba(255,150,60,.16); }
+  .mode-card.on .mode-ico { background: #ffd166; color: #2a1606; }
+  .mode-card.on .mode-check { opacity: 1; }
+  .mode-card.on .mode-name { color: #ffd166; }
+  .mode-card.on .mode-desc { color: #d8c8a3; }
+  .mode-card[data-mode="rush"].on { border-color: #43f3ff; background: linear-gradient(160deg, rgba(67,243,255,.18), rgba(255,92,225,.10)); box-shadow: 0 0 0 1px rgba(67,243,255,.25), 0 6px 18px rgba(67,200,255,.16); }
+  .mode-card[data-mode="rush"].on .mode-ico { background: #43f3ff; color: #04121a; }
+  .mode-card[data-mode="rush"].on .mode-check, .mode-card[data-mode="rush"].on .mode-name { color: #7df9ff; }
+  .mode-card[data-mode="rush"].on .mode-desc { color: #9fd6de; }
+  .orb-pick { display: flex; align-items: center; gap: 6px; margin-top: 0; width: 100%; }
+  .orb-pick button { flex: 1; padding: 8px 0; border-radius: 11px; border: 1.5px solid rgba(255,255,255,.12); background: rgba(255,255,255,.045); color: #b6b9db; font-size: 12.5px; font-weight: 700; cursor: pointer; font-family: inherit; transition: border-color .16s, background .16s, color .16s, transform .12s; }
+  .orb-pick button:active { transform: scale(.97); }
+  .orb-pick button.on { background: rgba(255,209,102,.16); border-color: #ffd166; color: #ffd166; box-shadow: inset 0 0 0 1px rgba(255,209,102,.18); }
+  .mode-status { width: 100%; margin-top: 10px; padding: 6px 10px; border-radius: 10px; background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.07); font-size: 11.5px; color: #a3a6c9; text-align: center; line-height: 1.45; }
+  .mode-status b { color: #ffd166; font-weight: 800; }
+  .mode-status.rush b { color: #7df9ff; }
+  .mode-status .sep { margin: 0 5px; opacity: .5; }
+  .pause-meta { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; margin: 2px 0 4px; }
+  .pause-meta span { padding: 3px 9px; border-radius: 10px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.09); font-size: 11px; color: #b6b9db; }
+  .pause-meta span.rush { color: #7df9ff; border-color: rgba(67,243,255,.35); background: rgba(67,243,255,.08); }
+  .tip { margin-top: 12px; font-size: 11px; color: #7d81aa; text-align: center; line-height: 1.55; }
+  @media (max-height: 660px) {
+    .panel { padding: 15px 16px 13px; border-radius: 20px; }
+    .panel h1 { font-size: 22px; margin-bottom: 4px; }
+    .panel .big { font-size: 48px; }
+    .mode-card { min-height: 76px; padding: 6px 8px; }
+    .pick-block { margin-top: 8px; }
+    .btn { height: 46px; margin-top: 11px; font-size: 15px; }
+    .btn.ghost { height: 42px; }
+    .btn.small { height: 36px; }
+    .tip { margin-top: 8px; }
+  }
   @media (prefers-reduced-motion: reduce) {
     .boost-btn.on { animation: none; }
     .level-banner.show { animation: lvFade 1.2s linear forwards; }
@@ -95,19 +145,12 @@
   <div class="lv-chip" id="lvChip">LV 1</div>
   <div class="combo-chip" id="comboChip"><span class="x">连击</span><span class="num" id="comboNum">×2</span></div>
   <div class="rush-chip" id="rushChip">RUSH <b>×1.00</b></div>
+  <div class="run-chip" id="runChip">普通模式</div>
   <button class="pause-btn" id="pauseBtn" type="button" aria-label="暂停">暂停</button>
   <div class="boost-btn" id="boostBtn"><span>过载</span><span class="sub" id="boostSub">点击爆发</span></div>
   <div class="level-banner" id="levelBanner"><div class="t" id="lvText">LEVEL 2</div><div class="s" id="lvSub">节奏加快</div></div>
   <div class="overlay" id="overlay">
-    <div class="panel" id="panel">
-      <h1>滚动的光点</h1>
-      <p>按住屏幕左右滑动，<br>带着光点躲开落下的方块。</p>
-      <p>贴着方块擦身而过能攒连击，<br>连击越高分数越多、音乐越燃。</p>
-      <button class="btn" id="startBtn">开始</button>
-      <div class="orb-pick" id="orbPick"></div>
-      <div class="orb-pick" id="rushPick"></div>
-      <div class="tip">建议戴耳机或开声音<br>撑得越久，落得越快</div>
-    </div>
+    <div class="panel" id="panel"></div>
   </div>
 </div>
 <script>
@@ -1103,6 +1146,7 @@
   var comboChip = document.getElementById('comboChip');
   var comboNum = document.getElementById('comboNum');
   var rushChip = document.getElementById('rushChip');
+  var runChip = document.getElementById('runChip');
   var boostBtn = document.getElementById('boostBtn');
   var boostSub = document.getElementById('boostSub');
   var pauseBtn = document.getElementById('pauseBtn');
@@ -1319,28 +1363,73 @@
     if (typeof hudChanged === 'function') hudChanged();
   }
   function orbPickHtml() {
-    var h = '<span class="lbl">球特效</span>';
+    var h = '';
     for (var i = 0; i < ORB_STYLES.length; i++) {
-      h += '<button type="button" data-orb="' + i + '"' + (orbStyle === i ? ' class="on"' : '') + '>' + ORB_STYLES[i] + '</button>';
+      h += '<button type="button" data-orb="' + i + '" aria-pressed="' + (orbStyle === i ? 'true' : 'false') + '"' + (orbStyle === i ? ' class="on"' : '') + '>' + ORB_STYLES[i] + '</button>';
     }
     return h;
   }
   function refreshOrbPicker() {
     var ps = document.querySelectorAll('.orb-pick');
-    for (var i = 0; i < ps.length; i++) if (ps[i].id !== 'rushPick') ps[i].innerHTML = orbPickHtml();
+    for (var i = 0; i < ps.length; i++) ps[i].innerHTML = orbPickHtml();
+    refreshMenuStatus();
   }
-  // ---- 独立「高连击加速模式」：默认开启，可在开始/结算面板关闭；不影响未触发时的原玩法 ----
+  // ---- 双模式：普通模式 / 高连击加速模式（两个独立单选按钮，点击切换并高亮当前选中项） ----
   var rushOn = true;
-  try { if (typeof localStorage !== 'undefined') rushOn = localStorage.getItem('rolling_light_rush') !== '0'; } catch (eRush) {}
+  try {
+    if (typeof localStorage !== 'undefined') {
+      var savedRush = localStorage.getItem('rolling_light_rush');
+      if (savedRush === '0') rushOn = false;
+      else if (savedRush === '1') rushOn = true;
+    }
+  } catch (eRush) {}
   var rushK = 0, rushActive = false, RUSH_COMBO = 12, rushUiOn = false, rushUiTxt = '';
-  function rushPickHtml() {
-    return '<span class="lbl">高连击加速</span>' +
-      '<button type="button" data-rush="1"' + (rushOn ? ' class="on"' : '') + '>开</button>' +
-      '<button type="button" data-rush="0"' + (rushOn ? '' : ' class="on"') + '>关</button>';
+  function modeName() { return rushOn ? '高连击加速模式' : '普通模式'; }
+  function modePickHtml() {
+    var normalOn = !rushOn;
+    var svgNormal = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="12" cy="12" r="6.2" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/></svg>';
+    var svgRush = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M13.2 2.2 4.6 13.4h5.2l-1 8.4 8.6-11.3h-5.1z" fill="currentColor"/></svg>';
+    return '<button type="button" class="mode-card' + (normalOn ? ' on' : '') + '" data-mode="normal" data-rush="0" role="radio" aria-checked="' + (normalOn ? 'true' : 'false') + '">' +
+        '<span class="mode-top"><span class="mode-ico">' + svgNormal + '</span><span class="mode-check">✓ 已选</span></span>' +
+        '<span class="mode-name">普通模式</span><span class="mode-desc">原速 · 经典节奏</span>' +
+      '</button>' +
+      '<button type="button" class="mode-card' + (!normalOn ? ' on' : '') + '" data-mode="rush" data-rush="1" role="radio" aria-checked="' + (!normalOn ? 'true' : 'false') + '">' +
+        '<span class="mode-top"><span class="mode-ico">' + svgRush + '</span><span class="mode-check">✓ 已选</span></span>' +
+        '<span class="mode-name">高连击加速模式</span><span class="mode-desc">连击 12 起逐步提速</span>' +
+      '</button>';
   }
   function refreshRushPicker() {
-    var ps = document.querySelectorAll('#rushPick');
-    for (var i = 0; i < ps.length; i++) ps[i].innerHTML = rushPickHtml();
+    var pk = document.querySelectorAll('.mode-pick');
+    for (var i = 0; i < pk.length; i++) {
+      var cards = pk[i].querySelectorAll('.mode-card');
+      for (var j = 0; j < cards.length; j++) {
+        var card = cards[j];
+        var isRush = card.getAttribute('data-mode') === 'rush' || card.getAttribute('data-rush') === '1';
+        var on = isRush ? rushOn : !rushOn;
+        if (on) card.classList.add('on'); else card.classList.remove('on');
+        card.setAttribute('aria-checked', on ? 'true' : 'false');
+      }
+    }
+    updateRunChip();
+    refreshMenuStatus();
+  }
+  function refreshMenuStatus() {
+    var status = document.getElementById('modeStatus');
+    if (status) {
+      if (rushOn) status.classList.add('rush'); else status.classList.remove('rush');
+      status.innerHTML = '当前选择：<b>' + modeName() + '</b><span class="sep">·</span>球特效 <b>' + (ORB_STYLES[orbStyle] || ORB_STYLES[0]) + '</b>';
+    }
+    var btns = document.querySelectorAll('[data-start-label]');
+    for (var i = 0; i < btns.length; i++) {
+      var base = btns[i].getAttribute('data-start-label') || '开始游戏';
+      var txt = base + ' · ' + (rushOn ? '高连击加速' : '普通模式');
+      if (btns[i].textContent !== txt) btns[i].textContent = txt;
+    }
+  }
+  function updateRunChip() {
+    if (!runChip) return;
+    runChip.textContent = rushOn ? '高连击加速' : '普通模式';
+    if (rushOn) runChip.classList.add('rush'); else runChip.classList.remove('rush');
   }
   function setRushMode(on) {
     rushOn = !!on;
@@ -1670,7 +1759,9 @@
     state = 'playing';
     overlay.classList.add('hide');
     stage.classList.remove('paused');
+    stage.classList.add('running');
     pauseBtn.classList.add('on');
+    updateRunChip();
     cancelAnimationFrame(rafId);
     last = 0;
     // 先把画面循环挂上，音频单独兜底：音频出任何异常都不能让画面停住/变空
@@ -1686,6 +1777,7 @@
     state = 'paused';
     pressing = false;
     stage.classList.add('paused');
+    stage.classList.remove('running');
     pauseBtn.classList.remove('on');
     cancelAnimationFrame(rafId);
     if (Music.ctx && Music.ctx.state === 'running') {
@@ -1699,6 +1791,7 @@
     state = 'playing';
     overlay.classList.add('hide');
     stage.classList.remove('paused');
+    stage.classList.add('running');
     pauseBtn.classList.add('on');
     last = 0;
     Music.resume();
@@ -1706,25 +1799,64 @@
     rafId = requestAnimationFrame(loop);
   }
 
+  // 从暂停菜单点「重新开始」：停止本局并回到选择界面，重新选小球/模式后再由玩家点击开始
+  function returnToSelect() {
+    if (state !== 'paused' && state !== 'playing') return;
+    pressing = false;
+    cancelAnimationFrame(rafId);
+    try { Music.stop(); } catch (eStop) {}
+    try { Music.setOverdrive(false); } catch (eOd) {}
+    reset();
+    state = 'ready';
+    stage.classList.remove('paused');
+    stage.classList.remove('running');
+    pauseBtn.classList.remove('on');
+    last = 0;
+    renderStartPanel('重新开始', '已返回选择界面：重新选择小球与模式后再开始。');
+  }
+
+  function startPanelHtml(title, note) {
+    var h = '<h1>' + (title || '滚动的光点') + '</h1>';
+    if (note) h += '<div class="menu-note">' + note + '</div>';
+    h += '<div class="lead">按住屏幕左右滑动，带着光点躲开落下的方块。<br>擦身而过攒连击，连击越高分数越多。</div>' +
+      '<div class="pick-block"><div class="pick-title">选择模式</div><div class="mode-pick" id="modePick" role="radiogroup" aria-label="游戏模式">' + modePickHtml() + '</div></div>' +
+      '<div class="pick-block"><div class="pick-title">选择小球特效</div><div class="orb-pick">' + orbPickHtml() + '</div></div>' +
+      '<div class="mode-status" id="modeStatus"></div>' +
+      '<button class="btn primary" id="startBtn" type="button" data-start-label="开始游戏">开始游戏</button>' +
+      '<div class="tip">建议戴耳机或开声音 · 撑得越久，落得越快</div>';
+    return h;
+  }
+
+  function renderStartPanel(title, note) {
+    panel.className = 'panel panel-start';
+    panel.innerHTML = startPanelHtml(title, note);
+    overlay.classList.remove('hide');
+    refreshOrbPicker();
+    refreshRushPicker();
+    bindStart();
+  }
+
   function showPause() {
+    panel.className = 'panel panel-pause';
     panel.innerHTML =
       '<h1>已暂停</h1>' +
-      '<p>休息一下，回来接着躲。</p>' +
-      '<button class="btn" id="resumeBtn">继续</button>' +
-      '<button class="btn ghost" id="restartBtn">重新开始</button>' +
-      '<button class="btn ghost" id="soundBtn">音效：' + (soundOn ? '开' : '关') + '</button>';
+      '<div class="pause-meta"><span' + (rushOn ? ' class="rush"' : '') + '>' + modeName() + '</span><span>球特效 · ' + ORB_STYLES[orbStyle] + '</span></div>' +
+      '<div class="lvline">本局 ' + score + ' 分 · LEVEL ' + level + '</div>' +
+      '<button class="btn primary" id="resumeBtn" type="button">继续游戏</button>' +
+      '<button class="btn ghost" id="restartBtn" type="button" aria-label="重新开始：返回选球界面"><span>重新开始</span><small>返回选球界面，重新选择小球与模式后再开始</small></button>' +
+      '<button class="btn ghost small" id="soundBtn" type="button">音效：' + (soundOn ? '开启' : '关闭') + '</button>';
     overlay.classList.remove('hide');
     var rb = document.getElementById('resumeBtn');
     if (rb) rb.addEventListener('click', function (e) { e.stopPropagation(); resumeGame(); });
     var rtb = document.getElementById('restartBtn');
-    if (rtb) rtb.addEventListener('click', function (e) { e.stopPropagation(); start(); });
+    if (rtb) rtb.addEventListener('click', function (e) { e.stopPropagation(); returnToSelect(); });
     var sb = document.getElementById('soundBtn');
     if (sb) sb.addEventListener('click', function (e) {
       e.stopPropagation();
       soundOn = !soundOn;
       Music.setMuted(!soundOn);
       try { localStorage.setItem('rolling_light_sound', soundOn ? '1' : '0'); } catch (eS) {}
-      sb.textContent = '音效：' + (soundOn ? '开' : '关');
+      sb.textContent = '音效：' + (soundOn ? '开启' : '关闭');
     });
   }
 
@@ -1732,6 +1864,9 @@
     state = 'over';
     player.alive = false;
     pauseBtn.classList.remove('on');
+    stage.classList.remove('running');
+    rushUiOn = false; rushUiTxt = '';
+    if (rushChip) rushChip.classList.remove('on');
     shake = reduceMotion ? 0 : 13;
     Music.stop();
     Music.sfx('explode');
@@ -1750,15 +1885,18 @@
   }
 
   function showOver() {
+    panel.className = 'panel panel-over';
     panel.innerHTML =
       '<h1>撞到了</h1>' +
       '<div class="big">' + score + '</div>' +
       '<div class="tag">' + (isNewBest ? '新纪录！' : '最高 ' + best) + '</div>' +
       '<div class="lvline">到达 LEVEL ' + level + (maxCombo >= 2 ? ' · 最高连击 ×' + maxCombo : '') + '</div>' +
-      '<button class="btn" id="startBtn">再来一次</button>' +
-      '<div class="orb-pick">' + orbPickHtml() + '</div>' +
-      '<div class="orb-pick" id="rushPick">' + rushPickHtml() + '</div>';
+      '<div class="pick-block"><div class="pick-title">再来一局 · 选择模式</div><div class="mode-pick" id="modePick" role="radiogroup" aria-label="游戏模式">' + modePickHtml() + '</div></div>' +
+      '<div class="pick-block"><div class="pick-title">选择小球特效</div><div class="orb-pick">' + orbPickHtml() + '</div></div>' +
+      '<div class="mode-status" id="modeStatus"></div>' +
+      '<button class="btn primary" id="startBtn" type="button" data-start-label="再来一次">再来一次</button>';
     overlay.classList.remove('hide');
+    refreshOrbPicker();
     refreshRushPicker();
     bindStart();
   }
@@ -1767,19 +1905,35 @@
     var btn = document.getElementById('startBtn');
     if (btn) btn.addEventListener('click', function (e) { e.stopPropagation(); start(); });
   }
-  bindStart();
-  refreshOrbPicker();
-  refreshRushPicker();
+  renderStartPanel();
+  function findPanelAttr(node, attr) {
+    while (node && node !== panel && node !== document) {
+      if (node.getAttribute && node.getAttribute(attr) != null) return node;
+      node = node.parentNode;
+    }
+    return null;
+  }
   panel.addEventListener('click', function (e) {
     var t = e.target;
-    if (t && t.getAttribute && t.getAttribute('data-rush') != null) {
+    var modeEl = findPanelAttr(t, 'data-mode');
+    if (modeEl) {
       e.stopPropagation();
-      setRushMode(t.getAttribute('data-rush') === '1');
+      var m = modeEl.getAttribute('data-mode');
+      var wantRush = m === 'rush' ? true : (m === 'normal' ? false : modeEl.getAttribute('data-rush') === '1');
+      if (wantRush !== rushOn) setRushMode(wantRush);
+      else refreshRushPicker();
       return;
     }
-    if (t && t.getAttribute && t.getAttribute('data-orb') != null) {
+    var rushEl = findPanelAttr(t, 'data-rush');
+    if (rushEl) {
       e.stopPropagation();
-      setOrbStyle(parseInt(t.getAttribute('data-orb'), 10));
+      setRushMode(rushEl.getAttribute('data-rush') === '1');
+      return;
+    }
+    var orbEl = findPanelAttr(t, 'data-orb');
+    if (orbEl) {
+      e.stopPropagation();
+      setOrbStyle(parseInt(orbEl.getAttribute('data-orb'), 10));
     }
   });
   boostBtn.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
@@ -6899,7 +7053,7 @@
       obstacles.push({ x: x, y: y, w: w || 86, h: h || 38, hue: 1, passed: false, lit: 0, age: 1 });
       return obstacles.length;
     },
-    getState: function () { return { combo: combo, score: score, bonus: bonusScore, level: level, maxCombo: maxCombo, alive: player.alive, px: player.x, py: player.y, obs: obstacles.length, heat: +comboHeat().toFixed(2) }; },
+    getState: function () { return { state: state, combo: combo, score: score, bonus: bonusScore, level: level, maxCombo: maxCombo, alive: player.alive, px: player.x, py: player.y, obs: obstacles.length, heat: +comboHeat().toFixed(2), rushOn: rushOn, orbStyle: orbStyle }; },
     rawSetup: function (px, py, list, c) {
       state = 'playing'; player.alive = true; player.x = px; player.tx = px; player.y = py; player.vx = 0;
       obstacles = [];
