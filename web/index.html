@@ -22,6 +22,9 @@
   .combo-chip { position: absolute; top: calc(var(--safe-t) + 54px); left: 50%; transform: translateX(-50%) scale(.8); z-index: 6; padding: 3px 12px; border-radius: 13px; background: rgba(10,10,26,.72); border: 1px solid rgba(255,209,102,.45); font-size: 13px; font-weight: 800; color: #ffd166; letter-spacing: 1px; pointer-events: none; white-space: nowrap; opacity: 0; transition: opacity .18s, transform .18s, background .2s, border-color .2s, color .2s; }
   .combo-chip.on { opacity: 1; transform: translateX(-50%) scale(1); }
   .combo-chip.hot { color: #ff8a5c; border-color: rgba(255,107,107,.75); background: rgba(34,12,18,.78); }
+  .combo-chip.blaze { color: #fff; border-color: rgba(255,79,216,.85); background: linear-gradient(90deg, rgba(54,8,66,.9), rgba(8,18,58,.9)); box-shadow: 0 0 14px rgba(255,79,216,.45), 0 0 24px rgba(0,217,255,.28); }
+  .combo-chip.blaze .num { color: #7df9ff; text-shadow: 0 0 9px rgba(125,249,255,.85); }
+  .combo-chip.blaze .x { color: #ff8fe6; opacity: .95; }
   .combo-chip .x { opacity: .7; margin-right: 2px; }
   .combo-chip .num { display: inline-block; font-size: 15px; }
   .combo-chip .num.pop { animation: cPop .22s ease-out; }
@@ -1169,6 +1172,10 @@
   var comboTimer = 0;
   var maxCombo = 0;
   var bonusScore = 0;
+  // 连击等级与分数倍率：连击越高，分数奖励按递增曲线放大
+  function comboLevel() { var c = combo; return c >= 20 ? 5 : (c >= 14 ? 4 : (c >= 9 ? 3 : (c >= 5 ? 2 : (c >= 3 ? 1 : 0)))); }
+  function comboMult() { return 1 + Math.min(combo, 60) * 0.08; }
+  function comboHeat() { return clamp((combo - 2) / 16, 0, 1); }
   var popups = [];
   var energy = 0;
   var overdriveTime = 0;
@@ -1617,8 +1624,9 @@
   function updateComboUi() {
     if (combo >= 2) {
       comboChip.classList.add('on');
-      if (combo >= 6) comboChip.classList.add('hot');
-      else comboChip.classList.remove('hot');
+      if (combo >= 10) { comboChip.classList.add('hot'); comboChip.classList.add('blaze'); }
+      else if (combo >= 5) { comboChip.classList.add('hot'); comboChip.classList.remove('blaze'); }
+      else { comboChip.classList.remove('hot'); comboChip.classList.remove('blaze'); }
       comboNum.textContent = '×' + combo;
       comboNum.classList.remove('pop');
       void comboNum.offsetWidth;
@@ -1626,50 +1634,68 @@
     } else {
       comboChip.classList.remove('on');
       comboChip.classList.remove('hot');
+      comboChip.classList.remove('blaze');
     }
   }
 
   function onNearMiss(ob) {
     combo += 1;
     if (combo > maxCombo) maxCombo = combo;
-    comboTimer = 3.6;
-    var gain = 4 * Math.min(combo, 25);
+    comboTimer = 3.8;
+    var cl = comboLevel();
+    // 递增计分：连击本身越高 + 连击倍率放大（每 1 连击 +8% 奖励，上限 60 连击）
+    var gain = Math.round(5 * combo * comboMult());
     bonusScore += gain;
-    energy = Math.min(100, energy + 8 + Math.min(combo, 6));
+    energy = Math.min(100, energy + 8 + Math.min(combo, 6) + cl * 2);
     Music.setCombo(combo);
     if (time - nearSoundTime > 0.05) {
       nearSoundTime = time;
       Music.sfx('near', combo);
     }
     updateComboUi();
-    popups.push({ x: player.x, y: player.y - 26, text: '+' + gain, life: 0.65, max: 0.65, hot: combo >= 6 });
-    var n = 8 + Math.min(combo, 6);
+    popups.push({
+      x: player.x, y: player.y - 26,
+      text: '+' + gain + (combo >= 3 ? '  ×' + comboMult().toFixed(1) : ''),
+      life: 0.7 + Math.min(cl, 4) * 0.04, max: 0.7, hot: combo >= 5
+    });
+    var n = 8 + Math.min(combo, 6) + cl * 2;
     for (var q = 0; q < n; q++) {
       var ang = Math.random() * Math.PI * 2;
-      var sp = 60 + Math.random() * 110;
+      var sp = 60 + Math.random() * 110 + cl * 12;
       particles.push({
         x: player.x + (Math.random() - 0.5) * 16, y: player.y - 8,
         vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp - 40,
         life: 0.32, max: 0.32, r: Math.random() * 2 + 1,
-        color: combo >= 6 ? css(orbCfgCur.accent) : css(orbCfgCur.sparkA)
+        color: cl >= 2 ? css(orbCfgCur.accent) : css(orbCfgCur.sparkA)
       });
     }
     // 擦身火花：从擦过一侧迸出的细长火花线 + 一道弧形擦痕（与普通圆点粒子区分）
     var side = (ob && player.x < ob.x) ? -1 : 1;
-    var nfN = reduceMotion ? 4 : (qTier === 0 ? 6 : 10) + Math.min(combo, 5);
+    var nfN = reduceMotion ? 4 : (qTier === 0 ? 6 : 10) + Math.min(combo, 5) + cl * 2;
     for (var nf = 0; nf < nfN; nf++) {
       var baseA = side > 0 ? (-0.35 + Math.random() * 1.0) : (Math.PI - 0.65 + Math.random() * 1.0);
-      var nsp = 180 + Math.random() * 220 + combo * 8;
+      var nsp = 180 + Math.random() * 220 + combo * 8 + cl * 30;
       nearFx.push({
         x: player.x + side * (player.r + 2), y: player.y + (Math.random() - 0.5) * 18,
         vx: Math.cos(baseA) * nsp, vy: Math.sin(baseA) * nsp + 40,
         life: 0.22 + Math.random() * 0.18, max: 0.4,
-        len: 10 + Math.random() * 16, side: side,
+        len: 10 + Math.random() * 16 + cl * 3, side: side,
         col: nf % 3 === 0 ? orbCfgCur.accent : (nf % 3 === 1 ? orbCfgCur.trailA : orbCfgCur.sparkA)
       });
     }
     nearFx.push({ arc: true, x: player.x + side * (player.r + 4), y: player.y, side: side, life: 0.26, max: 0.26, col: orbCfgCur.accent });
     if (nearFx.length > 90) nearFx.splice(0, nearFx.length - 90);
+    // 连击越高的判定反馈越强：冲击环 + 球体脉冲环（高连击再加一圈延迟外环）
+    var ringCol = cl >= 2 ? orbCfgCur.accent : orbCfgCur.ring;
+    impactFx.push({ x: player.x, y: player.y, r: player.r * 1.15, maxR: player.r * (2.7 + cl * 0.65), life: 0.24 + cl * 0.02, max: 0.28, col: ringCol, width: 1.8 + cl * 0.5 });
+    orbRings.push({ r: player.r * 1.25, max: player.r * (2.9 + cl * 0.55), life: 0.24 + cl * 0.02, maxLife: 0.28 });
+    if (orbRings.length > 7) orbRings.shift();
+    if (cl >= 3) {
+      impactFx.push({ x: player.x, y: player.y, r: player.r * 0.8, maxR: player.r * (4.0 + cl * 0.6), life: 0.34, max: 0.36, col: orbCfgCur.hi, width: 1.4 });
+    }
+    if (impactFx.length > 18) impactFx.splice(0, impactFx.length - 18);
+    // 高连击擦身时轻微震屏（不影响操作，仅增强打击感）
+    if (!reduceMotion && cl >= 2) shake = Math.max(shake, Math.min(4.5, 1.2 + cl * 0.7));
   }
 
   function levelUp(n) {
@@ -1911,15 +1937,19 @@
             color: css(Math.random() < 0.5 ? orbCfgCur.sparkA : orbCfgCur.trailA), drag: 1.4, shrink: true
           });
         } else if (orbStyle === 1) {
-          // 焰尾：从球后拖出的火焰团（主题配色，向上飘、越飘越淡越小）
+          // 焰尾：从球体全周均匀喷出的火焰团（不只是球后），向外交织上升，越飘越淡越小
           var fl = Math.random();
+          var ea = Math.random() * Math.PI * 2;
+          var er = player.r * (0.82 + Math.random() * 0.32);
+          var eout = 18 + Math.random() * 34;
           sparks.push({
-            x: player.x + (Math.random() - 0.5) * 9, y: player.y + player.r * 0.15 + (Math.random() - 0.5) * 8,
-            vx: -mvx * 0.3 + (Math.random() - 0.5) * 28, vy: -46 - Math.random() * 86,
-            life: 0.3 + Math.random() * 0.3, max: 0.6,
-            r: 2.2 + Math.random() * 2.6,
+            x: player.x + Math.cos(ea) * er, y: player.y + Math.sin(ea) * er,
+            vx: -mvx * 0.18 + Math.cos(ea) * eout + (Math.random() - 0.5) * 16,
+            vy: Math.sin(ea) * eout * 0.8 - 34 - Math.random() * 58,
+            life: 0.3 + Math.random() * 0.32, max: 0.62,
+            r: 1.9 + Math.random() * 2.5,
             color: css(fl < 0.18 ? orbCfgCur.hi : (fl < 0.5 ? orbCfgCur.trailA : (fl < 0.8 ? orbCfgCur.glow : orbCfgCur.glow2))),
-            drag: 2.6, shrink: true
+            drag: 2.4, shrink: true
           });
         } else {
           // 星芒：四散游走的星尘
@@ -2011,7 +2041,10 @@
     }
 
     // 碰撞 + 擦过判定
-    var margin = 4;
+    // 擦过容差：球心到方块边缘的间距只要在 球半径 + NEAR_TOL 内就算贴边擦过；
+    // 整个交错期间记录最小间距，等方块越过球心后统一结算，快速拖动/贴边擦过也不会漏判
+    var margin = 3;
+    var NEAR_TOL = 46;
     for (var j = 0; j < obstacles.length; j++) {
       var o = obstacles[j];
       var cx = clamp(player.x, o.x - o.w / 2, o.x + o.w / 2);
@@ -2032,10 +2065,23 @@
         gameOver(o);
         return;
       }
-      if (!o.passed && o.y - o.h / 2 > player.y + player.r) {
-        o.passed = true;
-        if (Math.abs(o.x - player.x) < o.w / 2 + 32) {
+      if (!o.passed) {
+        var ovY = (player.y + player.r + 28 > o.y - o.h / 2) && (player.y - player.r - 6 < o.y + o.h / 2);
+        if (ovY) {
+          var gapX = Math.max(0, Math.abs(player.x - o.x) - o.w / 2);
+          var gapY = Math.max(0, Math.abs(player.y - o.y) - o.h / 2);
+          var gap = Math.sqrt(gapX * gapX + gapY * gapY);
+          var tolDyn = NEAR_TOL + Math.min(combo, 12) * 1.2;
+          if (gap <= player.r + tolDyn) {
+            if (o.nearGap == null || gap < o.nearGap) o.nearGap = gap;
+            o.nearSeen = 1;
+          }
+        }
+        if (o.nearSeen && o.y - o.h * 0.15 > player.y) {
+          o.passed = true;
           onNearMiss(o);
+        } else if (o.y - o.h * 0.5 > player.y + player.r + 50) {
+          o.passed = true; // 离得太远，直接标记已过，不再判定
         }
       }
     }
@@ -2084,6 +2130,7 @@
   var tideSp = [0, 0, 0, 0], tideBeat = 0, aurSp = 0;
   var aurKickSm = 0, aurBassSm = 0;
   var bgCache = { key: '' };
+  var specPeak = []; // 赛博节奏块峰值保持
   // 背景整层渲染目标：按主画布设备像素的一半渲染（光栅像素量 1/4），每帧再放大贴到主画布；
   // 背景都是柔光/渐变/波浪/星尘，放大后观感基本一致，但软件渲染环境下帧耗时直接砍掉一大半
   var bgLayer = { cv: null, ctx: null, w: 0, h: 0 };
@@ -2786,39 +2833,110 @@
 
     // ---- 全局音乐层：每个场景都叠这一层，负责"爽快"的卡点反馈 ----
     function musicOverlay() {
-      // 1) 底部节奏谱：中间低频、两边高频，随音乐能量起伏（加高加亮，成为底部主视觉）
-      if (vz && (ek > 0.02 || k1 > 0.02 || ak > 0.02 || hk > 0.02 || sk > 0.02)) {
+      // 1) 底部赛博节奏块：暗色玻璃面板 + 分段 LED 霓虹柱 + 故障错位 + 峰值保持 + 扫描线
+      if (vz) {
         var n = qTier === 0 ? 20 : 28;
         var lows = Math.min(1, k1 * 0.85 + bs * 0.6);
         var mids = Math.min(1, ak * 0.65 + sk * 0.5 + lk * 0.32);
         var highs = Math.min(1, hk * 0.9 + bk * 0.4);
         var cw = w / n;
-        var specBase = h - safeB - 2;
-        var specMax = h * 0.26;
+        var specBase = h - safeB - 4;
+        var specMax = Math.min(h * 0.18, 140);
+        var panelH = specMax + 20;
+        var stepS = 8.4;
+        var nSegMax = Math.max(1, Math.floor(specMax / stepS));
         c.save();
+        // 暗色玻璃底板：压暗底部，让霓虹柱跳出来
+        c.fillStyle = 'rgba(4,4,16,0.58)';
+        c.fillRect(0, specBase - panelH, w, panelH + 8);
+        // 面板顶轨：双霓虹线 + 每列一个小刻度
+        c.fillStyle = css(pal.obsA, 0.5 + k1 * 0.3);
+        c.fillRect(0, specBase - panelH, w, 1.8);
+        c.fillStyle = css(pal.obsB, 0.3 + sk * 0.28);
+        c.fillRect(0, specBase - panelH + 3.4, w, 1);
+        for (var tki = 0; tki < n; tki++) {
+          var tkx = tki * cw + cw * 0.5;
+          c.fillStyle = css(tki % 4 === 0 ? pal.star : pal.obsA, 0.3 + hk * 0.3);
+          c.fillRect(tkx - 0.8, specBase - panelH + 6.5, 1.6, tki % 4 === 0 ? 5 : 3);
+        }
         c.globalCompositeOperation = 'lighter';
-        // 底部一条很淡的光带当"底座"，让频谱从背景里跳出来
-        c.fillStyle = css(pal.obsA, 0.07 + ek * 0.06);
-        c.fillRect(0, specBase - 4, w, 5);
+        // 底部灯带（暗色面板内的一道光缝）
+        c.fillStyle = css(pal.obsA, 0.16 + ek * 0.12);
+        c.fillRect(0, specBase - 2, w, 3.5);
+        var beatIdx = Math.floor(time * 9);
         for (var i = 0; i < n; i++) {
           var p = Math.abs((i + 0.5) / n * 2 - 1);
-          var wob = 0.55 + 0.45 * Math.sin(ft * 5.2 + i * 1.31 + i * i * 0.37);
-          var band = (1 - p) * (lows * 0.95 + mids * 0.38) + p * (highs * 0.82 + mids * 0.46);
-          var hgt = (4 + band * wob * 46 + ek * 11 * wob) * (0.72 + 0.42 * rnd(i * 3.7));
+          var wob = 0.5 + 0.5 * Math.sin(ft * 5.6 + i * 1.31 + i * i * 0.37);
+          var band = (1 - p) * (lows * 0.92 + mids * 0.42) + p * (highs * 0.86 + mids * 0.48);
+          // 底鼓冲击：从两侧向中间压入的脉冲
+          var kickBoost = Math.max(0, k1 - p * 0.45) * 0.42;
+          var hgt = (6 + (band * wob + band * 0.32 + ek * 0.22 + kickBoost * wob) * 52) * (0.78 + 0.34 * rnd(i * 3.7));
           if (hgt > specMax) hgt = specMax;
-          var bw = Math.max(3, cw - 3);
+          // 峰值保持：上升到顶后缓慢回落
+          var pk = specPeak[i] || 0;
+          if (hgt >= pk) pk = hgt; else pk = Math.max(0, pk - (14 + 34 * ek + 22 * k1) * sdt);
+          specPeak[i] = pk;
+          var bw = Math.max(3, cw - 4.2);
           var bx = i * cw + (cw - bw) / 2;
-          var capH = 2.6 + band * 1.6;
-          c.fillStyle = css(i % 5 === 0 ? pal.obsB : pal.obsA, 0.2 + band * 0.34);
-          c.fillRect(bx, specBase - hgt, bw, hgt);
-          // 顶部亮帽：随音高在 obsA/star 间过渡，清晰看出节拍起伏
-          c.fillStyle = css(band > 0.45 ? pal.star : pal.obsB, 0.5 + band * 0.42);
-          c.fillRect(bx, specBase - hgt, bw, capH);
-          // 帽下一个更亮的小高光
-          if (qTier > 0) {
-            c.fillStyle = css(pal.star, 0.42 + band * 0.4);
-            c.fillRect(bx + bw * 0.22, specBase - hgt + capH, bw * 0.56, 1.6);
+          // 故障错位：底鼓/军鼓拍点随机让一列横向抖动（赛博 glitch）
+          if (qTier > 0 && (sk > 0.2 || k1 > 0.6) && i === (beatIdx * 7 + Math.floor(time * 5)) % n) {
+            bx += (rnd(beatIdx * 3.1) - 0.5) * (3 + 4 * sk);
           }
+          var colMain = i % 7 === 3 ? pal.obsB : pal.obsA;
+          var colAlt = i % 7 === 3 ? pal.star : pal.obsB;
+          // 列背光（宽半透明柱，模拟霓虹灯管溢光）
+          c.fillStyle = css(colMain, 0.07 + band * 0.16 + k1 * 0.05);
+          c.fillRect(bx - 1.6, specBase - hgt, bw + 3.2, hgt);
+          // LED 分段：每段亮块 + 间隙，中下段主题色、上段撞色、顶部亮白
+          var nSeg = Math.min(nSegMax, Math.max(1, Math.round(hgt / stepS)));
+          for (var sgi = 0; sgi < nSeg; sgi++) {
+            var sy0 = specBase - (sgi + 1) * stepS + 2.2;
+            var segT = (sgi + 0.5) / nSegMax;
+            var colSeg = segT > 0.8 ? pal.star : (segT > 0.5 ? colAlt : colMain);
+            var segA = Math.min(1, 0.4 + 0.34 * (1 - segT * 0.3) + band * 0.28 + k1 * 0.08);
+            c.fillStyle = css(colSeg, segA);
+            c.fillRect(bx, sy0, bw, 5.8);
+            // 段左侧高光像素条（灯珠感）：隔段点亮，减少填充次数同时保留霓虹灯管质感
+            if ((sgi & 1) === 0) {
+              c.fillStyle = css(pal.star, 0.24 + band * 0.28);
+              c.fillRect(bx, sy0, Math.max(1.2, bw * 0.22), 2.8);
+              c.fillStyle = css(colAlt, 0.26 + band * 0.24);
+              c.fillRect(bx + bw - Math.max(1.2, bw * 0.16), sy0, Math.max(1.2, bw * 0.16), 5.8);
+            }
+          }
+          // 柱顶亮帽 + 峰值悬浮块（带小缺口像电子标尺）
+          c.fillStyle = css(i % 5 === 0 ? pal.obsB : pal.star, 0.82 + band * 0.18);
+          c.fillRect(bx, specBase - hgt - 1.6, bw, 3.2);
+          if (pk > 4) {
+            c.fillStyle = css(pal.star, 0.72 + 0.24 * Math.sin(time * 12 + i));
+            c.fillRect(bx, specBase - pk - 4.4, bw * 0.56, 2.2);
+            c.fillRect(bx + bw * 0.68, specBase - pk - 4.4, bw * 0.32, 2.2);
+          }
+          // 底部脚标（每两列一个亮块）
+          if (i % 2 === 0) {
+            c.fillStyle = css(pal.obsB, 0.4 + hk * 0.35);
+            c.fillRect(bx, specBase - 1.6, bw, 3.2);
+          }
+        }
+        // 面板左右端霓虹括号（注意变量名不要与 drawBackdrop 的 bk=bell 重名，否则会被 var 提升成 undefined）
+        var brkL = 9 + k1 * 5, brA2 = 0.5 + k1 * 0.32 + ek * 0.1;
+        c.fillStyle = css(pal.obsB, brA2);
+        c.fillRect(5, specBase - panelH, 3, brkL);
+        c.fillRect(5, specBase - panelH, brkL, 3);
+        c.fillRect(w - 8, specBase - panelH, 3, brkL);
+        c.fillRect(w - 5 - brkL, specBase - panelH, brkL, 3);
+        c.fillStyle = css(pal.star, brA2 * 0.9);
+        c.fillRect(5 + brkL + 4, specBase - panelH, w * 0.16, 1.4);
+        c.fillRect(w - 5 - brkL - 4 - w * 0.16, specBase - panelH, w * 0.16, 1.4);
+        // 扫描线：从下往上循环扫过面板
+        var scanY = specBase - ((ft * 0.5) % 1) * panelH;
+        c.fillStyle = css(pal.star, 0.16 + ek * 0.14);
+        c.fillRect(0, scanY, w, 1.8);
+        // 军鼓故障闪条
+        if (sk > 0.22) {
+          var gy = specBase - panelH * (0.2 + 0.62 * rnd(Math.floor(time * 16) * 3.3));
+          c.fillStyle = css(pal.obsB, (sk - 0.22) * 0.6);
+          c.fillRect(w * 0.04, gy, w * 0.92, 2.6);
         }
         c.restore();
       }
@@ -4017,6 +4135,64 @@
     // 每个场景共用的一层：频谱条、底鼓冲击波、军鼓打闪、小节扫光、低音泛光
     if (!fxOff.nomusic) musicOverlay();
 
+    // 连击背景共振层：连击越高，四周能量边框 / 四角霓虹括号 / 上升光粒 / 扫描线越强
+    if (combo >= 2 && !fxOff.nocombo) {
+      var cHeat = comboHeat();
+      var cTier = comboLevel();
+      var edgeW = mx * (0.05 + 0.075 * cHeat + 0.03 * k1);
+      var edgeA = (0.05 + 0.11 * cHeat + 0.05 * k1) * (0.75 + 0.25 * Math.sin(ft * 2.2));
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      // 四周内发光边带
+      c.fillStyle = css(pal.obsA, edgeA * 0.72);
+      c.fillRect(0, 0, w, edgeW * 0.72);
+      c.fillRect(0, h - edgeW, w, edgeW);
+      c.fillStyle = css(pal.obsB, edgeA * 0.56);
+      c.fillRect(0, 0, edgeW * 0.6, h);
+      c.fillRect(w - edgeW * 0.6, 0, edgeW * 0.6, h);
+      // 四角折线霓虹括号（底鼓时伸缩）
+      var brR = Math.min(w, h) * (0.065 + 0.03 * cHeat + 0.02 * k1);
+      var brA = 0.2 + 0.3 * cHeat + 0.22 * k1;
+      c.strokeStyle = css(pal.obsB, brA * 0.85);
+      c.lineWidth = 2 + cHeat * 2.2;
+      for (var cq = 0; cq < 4; cq++) {
+        var qx = (cq % 2) ? w - 8 : 8, qy = (cq < 2) ? 46 : h - 50;
+        var sx2 = (cq % 2) ? -1 : 1, sy2 = (cq < 2) ? 1 : -1;
+        c.beginPath(); c.moveTo(qx + sx2 * brR, qy); c.lineTo(qx, qy); c.lineTo(qx, qy + sy2 * brR); c.stroke();
+      }
+      // 从两侧向内流淌的能量光粒（连击等级越高越多、越长）
+      var cPn = 6 + cTier * 3;
+      for (var cpi = 0; cpi < cPn; cpi++) {
+        var cseed = cpi * 5.13 + 1.7;
+        var cside = cpi % 2 ? 1 : 0;
+        var cpr = (ft * (0.16 + rnd(cseed) * 0.14) + rnd(cseed * 2.3)) % 1;
+        var cpx = cside ? w * (0.95 - cpr * 0.2) : w * (0.05 + cpr * 0.2);
+        var cpy = h * (0.1 + rnd(cseed * 3.1) * 0.74) - Math.sin(cpr * 3.1) * 14;
+        var cpa = Math.sin(cpr * Math.PI) * (0.22 + cHeat * 0.55);
+        c.fillStyle = css(cpi % 3 === 0 ? pal.star : pal.obsA, cpa);
+        c.fillRect(cpx - 1.5, cpy - 6, 3, 12 + cHeat * 16);
+      }
+      // 高连击（9 连击起）：全屏流动扫描线 + 顶部光弧
+      if (cTier >= 3) {
+        var scY = ((ft * 0.35) % 1) * h;
+        c.fillStyle = css(pal.star, 0.045 + 0.07 * cHeat);
+        c.fillRect(0, scY, w, 2 + cHeat * 2);
+        c.fillStyle = css(pal.obsB, 0.07 + 0.08 * cHeat);
+        for (var csl = 0; csl < 4; csl++) {
+          var slx = w * (0.08 + csl * 0.28 + 0.02 * Math.sin(ft * 1.7 + csl));
+          c.fillRect(slx, 0, 1.5 + cHeat, h);
+        }
+      }
+      // 极高连击（20 连击起）：中央底鼓冲击波环加强
+      if (cTier >= 5 && k1 > 0.05) {
+        var crr = mn * (0.2 + (1 - k1) * 0.7);
+        c.strokeStyle = css(pal.star, k1 * 0.16);
+        c.lineWidth = 2 + k1 * 3;
+        c.beginPath(); c.ellipse(w / 2, h * 0.52, crr * 0.86, crr, 0, 0, TAU); c.stroke();
+      }
+      c.restore();
+    }
+
     // 主题调色 + 暗角 + 胶片颗粒：全部合并进同一张缓存位图，每帧只贴一次 source-over（不再单独叠整屏颗粒）
 
     // 四周暗角：离屏位图缓存（按主题着色；建不起来时退回旧暗角位图/渐变）
@@ -4035,37 +4211,54 @@
   // ===================== 小球与格子特效 =====================
   function rndS(n) { var x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
 
-  // 格子落到底边：角状碎片 + 底边冲击波 + 尘埃（与擦身/撞毁/过载分层）
+  // 格子落到底边：角状碎片 + 底边冲击波 + 尘埃（强度随 LV 逐级增强）
   function onObstacleExit(ob) {
     var col = ob.hue === 2 ? pal.obsB : pal.obsA;
-    var lvN = Math.min(level, 12);
-    var n = 8 + lvN;
+    var lvN = Math.min(level, 14);
+    var lvK = clamp((level - 1) / 12, 0, 1);
+    var n = 8 + lvN * 2;
     for (var i = 0; i < n; i++) {
-      var a = -Math.PI / 2 + (Math.random() - 0.5) * 2.1;
-      var sp = 60 + Math.random() * (150 + lvN * 9);
+      var a = -Math.PI / 2 + (Math.random() - 0.5) * (2.1 + lvK * 0.7);
+      var sp = 60 + Math.random() * (150 + lvN * 14 + lvK * 200);
       particles.push({
-        x: ob.x + (Math.random() - 0.5) * ob.w * 0.75, y: H - 4,
-        vx: Math.cos(a) * sp * 1.15, vy: Math.sin(a) * sp - 30,
-        life: 0.3 + Math.random() * 0.3, max: 0.6,
-        r: 1.4 + Math.random() * 2.4,
+        x: ob.x + (Math.random() - 0.5) * ob.w * (0.75 + lvK * 0.25), y: H - 4,
+        vx: Math.cos(a) * sp * (1.15 + lvK * 0.25), vy: Math.sin(a) * sp - 30 - lvK * 60,
+        life: 0.3 + Math.random() * (0.3 + lvK * 0.18), max: 0.6 + lvK * 0.16,
+        r: 1.4 + Math.random() * (2.4 + lvK * 1.4),
         color: i % 3 === 0 ? css(pal.star) : (i % 3 === 1 ? css(pal.obsA) : css(col))
       });
     }
-    // 角状小碎片（与圆点粒子分开渲染）
-    var shN = reduceMotion ? 3 : (qTier === 0 ? 4 : 7);
+    // 角状小碎片（与圆点粒子分开渲染）：等级越高碎片越多、飞得越高
+    var shN = reduceMotion ? 3 : Math.min(22, (qTier === 0 ? 4 : 7) + Math.round(lvK * 9));
     for (var sh = 0; sh < shN; sh++) {
       shards.push({
         x: ob.x + (Math.random() - 0.5) * ob.w * 0.8, y: H - 3,
-        vx: (Math.random() - 0.5) * 220, vy: -(120 + Math.random() * 240),
-        w: 4 + Math.random() * 7, h: 3 + Math.random() * 5,
-        rot: Math.random() * 6.28, vr: (Math.random() - 0.5) * 14,
-        life: 0.35 + Math.random() * 0.3, max: 0.65,
+        vx: (Math.random() - 0.5) * (220 + lvK * 130), vy: -(120 + Math.random() * (240 + lvK * 200)),
+        w: 4 + Math.random() * (7 + lvK * 3), h: 3 + Math.random() * (5 + lvK * 2),
+        rot: Math.random() * 6.28, vr: (Math.random() - 0.5) * (14 + lvK * 6),
+        life: 0.35 + Math.random() * (0.3 + lvK * 0.16), max: 0.65 + lvK * 0.16,
         col: sh % 3 === 0 ? pal.star : col, grav: 680
       });
     }
-    impactFx.push({ x: ob.x, y: H - 2, r: ob.w * 0.4, maxR: ob.w * 1.05 + 42, life: 0.34, max: 0.34, col: col, flat: 0.24, width: 2.4 });
-    splashes.push({ x: ob.x, y: H, w: ob.w, life: 0.38, maxLife: 0.38, col: col });
-    if (splashes.length > 10) splashes.shift();
+    // 落点冲击波：随等级扩得更大、更粗；4 级起追加一圈内环
+    impactFx.push({
+      x: ob.x, y: H - 2, r: ob.w * 0.4, maxR: ob.w * 1.05 + 42 + lvK * 86,
+      life: 0.34 + lvK * 0.1, max: 0.34 + lvK * 0.1, col: col, flat: 0.24,
+      width: 2.4 + lvK * 2.4, lv: lvK
+    });
+    if (lvK > 0.22) {
+      impactFx.push({
+        x: ob.x, y: H - 2, r: ob.w * 0.25, maxR: ob.w * 0.9 + 30 + lvK * 50,
+        life: 0.24, max: 0.26, col: pal.star, flat: 0.24, width: 1.6 + lvK * 1.2
+      });
+    }
+    splashes.push({
+      x: ob.x, y: H, w: ob.w, life: 0.38 + lvK * 0.16, maxLife: 0.38 + lvK * 0.16,
+      col: col, lv: lvK, col2: pal.star
+    });
+    if (splashes.length > 12) splashes.shift();
+    // 高等级落点：轻微震屏 + 底部光柱（由 drawSplashes 绘制）
+    if (!reduceMotion && lvK > 0.12) shake = Math.max(shake, lvK * 5);
   }
 
   // 撞毁碎裂：玩家撞上方块时，方块炸成带旋转的角状碎片 + 冲击环 + 放射火花
@@ -4229,33 +4422,57 @@
     ctx.restore();
   }
 
-  // 格子撞底的冲击波（横向扩散的椭圆光波 + 底边亮一道）
+  // 格子撞底的冲击波（横向扩散的椭圆光波 + 底边亮一道）：随等级增强
   function drawSplashes() {
     for (var i = 0; i < splashes.length; i++) {
       var spl = splashes[i];
       var prog = 1 - spl.life / spl.maxLife;
       var sa = spl.life / spl.maxLife;
-      var rad = spl.w * 0.45 + prog * (70 + spl.w * 0.55);
+      var lv = spl.lv || 0;
+      var rad = spl.w * 0.45 + prog * (70 + spl.w * 0.55) * (1 + lv * 0.75);
+      // 高等级落点：底部向上喷起的光柱（先画，柔光叠加）
+      if (lv > 0.18) {
+        var gsp = softSprite(spl.col2 || pal.star);
+        if (gsp) {
+          var gr = (spl.w * 0.8 + lv * 46) * (0.75 + prog * 0.5);
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = sa * sa * (0.28 + lv * 0.34);
+          ctx.drawImage(gsp, spl.x - gr, H - gr * 1.45, gr * 2, gr * 2.1);
+          ctx.restore();
+        }
+      }
       ctx.save();
       ctx.translate(spl.x, H - 1);
       ctx.scale(1, 0.26);
       ctx.strokeStyle = css(spl.col, sa * 0.9);
-      ctx.lineWidth = 4 + sa * 7;
+      ctx.lineWidth = 4 + sa * 7 + lv * 5;
       ctx.beginPath();
       ctx.arc(0, 0, rad, 0, Math.PI * 2);
       ctx.stroke();
+      // 高等级第二圈细环
+      if (lv > 0.3) {
+        ctx.strokeStyle = css(spl.col2 || pal.star, sa * 0.6);
+        ctx.lineWidth = 1.6 + sa * 2.4 + lv;
+        ctx.beginPath();
+        ctx.arc(0, 0, rad * (0.62 + prog * 0.24), 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.restore();
-      var bw2 = spl.w * (0.6 + prog * 0.5);
+      var bw2 = spl.w * (0.6 + prog * 0.5) * (1 + lv * 0.3);
+      var barH = 4 + lv * 7;
       ctx.fillStyle = css(spl.col, sa * sa * 0.7);
-      ctx.fillRect(spl.x - bw2 / 2, H - 4, bw2, 4);
+      ctx.fillRect(spl.x - bw2 / 2, H - barH, bw2, barH);
       ctx.fillStyle = 'rgba(255,244,220,' + (sa * sa * 0.5) + ')';
-      ctx.fillRect(spl.x - bw2 * 0.25, H - 2, bw2 * 0.5, 2);
+      ctx.fillRect(spl.x - bw2 * 0.25, H - barH + 2, bw2 * 0.5, Math.max(2, barH * 0.45));
     }
   }
 
   // 障碍：下落光尾 + 节拍呼吸 + 到底压扁淡出
   function drawObstacles(viz, beatP) {
     var kickO = viz ? Math.min(1, viz.kick || 0) : 0;
+    var lvK = clamp((level - 1) / 12, 0, 1); // LV 0~1 强度系数：方块降落表现随等级逐步增强
+    var lvGlowK = clamp((level - 1) / 9, 0, 1);
     for (var j = 0; j < obstacles.length; j++) {
       var ob = obstacles[j];
       var lit = ob.lit || 0;
@@ -4275,15 +4492,22 @@
       var topFade = clamp((oy + bh) / 72, 0, 1);
       if (topFade <= 0.01) continue;
       if (ent < 1 && !ob.ended && oy > 0) {
-        var beamA = (1 - entE) * 0.5;
+        var beamA = (1 - entE) * (0.5 + lvK * 0.34);
+        var beamH = Math.min(oy, H * (0.5 + lvK * 0.2));
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         ctx.fillStyle = css(pal.star, beamA * 0.22);
-        ctx.fillRect(ob.x - bw * 0.58, 0, bw * 1.16, Math.min(oy, H * 0.5));
+        ctx.fillRect(ob.x - bw * (0.58 + lvK * 0.14), 0, bw * (1.16 + lvK * 0.28), beamH);
         ctx.fillStyle = css(col, beamA * 0.34);
-        ctx.fillRect(ob.x - bw * 0.34, 0, bw * 0.68, Math.min(oy, H * 0.5));
+        ctx.fillRect(ob.x - bw * 0.34, 0, bw * 0.68, beamH);
         ctx.fillStyle = css(pal.star, beamA * 0.8);
-        ctx.fillRect(ob.x - bw * 0.62, 0, bw * 1.24, 2.5);
+        ctx.fillRect(ob.x - bw * (0.62 + lvK * 0.12), 0, bw * (1.24 + lvK * 0.24), 2.5 + lvK * 2);
+        if (level >= 5) {
+          // 高等级入场光门：左右两道光栏
+          ctx.fillStyle = css(col, beamA * 0.55);
+          ctx.fillRect(ob.x - bw * 0.7, 0, 2 + lvK * 2, beamH * 0.8);
+          ctx.fillRect(ob.x + bw * 0.7 - 2 - lvK * 2, 0, 2 + lvK * 2, beamH * 0.8);
+        }
         ctx.restore();
       }
       var needSave = exitP > 0 || topFade < 1 || entA < 1;
@@ -4296,44 +4520,62 @@
           ctx.translate(-ob.x, -H);
         }
       }
-      // 下落光尾：多层渐窄光带 + 两侧速度线，速度越快越长（比旧版单层更轻更透）
-      var tailF = 0.55 + Math.min(speed, 720) / 1000;
-      var tLayers = qTier === 0 ? 2 : 4;
+      // 下落光尾：多层渐窄光带 + 两侧速度线 + 高等级残影拖片（随 LV 逐级加长/加层/加亮）
+      var tailF = (0.55 + Math.min(speed, 720) / 1000) * (1 + lvK * 0.55);
+      var tLayers = qTier === 0 ? 2 : (4 + (lvK > 0.4 ? 1 : 0) + (lvK > 0.78 ? 1 : 0));
       var spdN = Math.min(speed, 720) / 720;
+      // LV4+：方块上方拖出逐级变淡的残影（视觉冲击随等级提升）
+      if (level >= 4 && !ob.ended && qTier > 0) {
+        var ghN = Math.min(4, 1 + Math.floor(lvK * 3.2));
+        for (var gh = ghN; gh >= 1; gh--) {
+          var gyOff = oy - gh * (8 + speed * 0.012) * (0.8 + lvK * 0.4) * (1 - entE * 0.0);
+          ctx.fillStyle = css(col, (0.085 - gh * 0.014) * (0.7 + lvK * 0.6));
+          roundRect(ox + gh * 0.8, gyOff, bw - gh * 1.6, bh * (0.92 - gh * 0.04), 10);
+          ctx.fill();
+        }
+      }
       for (var tl = 0; tl < tLayers; tl++) {
         var tp = tLayers > 1 ? tl / (tLayers - 1) : 0;
         var tw = bw * (1 - tp * 0.34);
-        ctx.fillStyle = css(tl === 0 ? pal.star : col, (0.15 - tp * 0.028) * (0.62 + kickO * 0.35 + spdN * 0.35));
+        ctx.fillStyle = css(tl === 0 ? pal.star : col, (0.155 - tp * 0.024) * (0.62 + kickO * 0.35 + spdN * 0.35 + lvK * 0.32));
         roundRect(ob.x - tw / 2, oy - (5 + tl * 6 + speed * 0.011) * tailF * (1 - tp * 0.12), tw, bh * (0.95 - tp * 0.12), 9);
         ctx.fill();
       }
-      ctx.fillStyle = css(pal.star, 0.1 + spdN * 0.14);
-      ctx.fillRect(ox + 2, oy - 24 * tailF, 2, 22 * tailF);
-      ctx.fillRect(ox + bw - 4, oy - 18 * tailF, 2, 16 * tailF);
-      // 辉光：用两层半透明外扩圆角代替 shadowBlur（真机上阴影模糊极慢，是掉帧主因）
-      var glA = 0.16 + lit * 0.26 + beatP * 0.05 + kickO * 0.06;
+      var sideLen = (22 + lvK * 42) * tailF;
+      ctx.fillStyle = css(pal.star, 0.1 + spdN * 0.14 + lvK * 0.15);
+      ctx.fillRect(ox + 2, oy - sideLen, 2 + lvK * 1.2, sideLen * 0.94);
+      ctx.fillRect(ox + bw - 4, oy - sideLen * 0.82, 2 + lvK * 1.2, sideLen * 0.7);
+      // LV7+：两侧再加高速气流细线
+      if (level >= 7 && qTier > 0) {
+        ctx.fillStyle = css(col, 0.12 + lvK * 0.2);
+        ctx.fillRect(ox - 5, oy - sideLen * 1.3, 1.6, sideLen * 1.3);
+        ctx.fillRect(ox + bw + 3.4, oy - sideLen * 1.1, 1.6, sideLen * 1.1);
+      }
+      // 辉光：用两层半透明外扩圆角代替 shadowBlur（真机上阴影模糊极慢，是掉帧主因）；范围与亮度随等级增强
+      var glA = 0.16 + lit * 0.26 + beatP * 0.05 + kickO * 0.06 + lvGlowK * 0.12;
       ctx.fillStyle = css(col, Math.min(1, glA * 0.55));
-      roundRect(ox - 7, oy - 7, bw + 14, bh + 14, 15);
+      roundRect(ox - 7 - lvGlowK * 2.5, oy - 7 - lvGlowK * 2.5, bw + 14 + lvGlowK * 5, bh + 14 + lvGlowK * 5, 15 + lvGlowK * 2);
       ctx.fill();
       ctx.fillStyle = css(col, Math.min(1, glA));
-      roundRect(ox - 3, oy - 3, bw + 6, bh + 6, 12);
+      roundRect(ox - 3 - lvGlowK, oy - 3 - lvGlowK, bw + 6 + lvGlowK * 2, bh + 6 + lvGlowK * 2, 12);
       ctx.fill();
       ctx.fillStyle = css(col);
       roundRect(ox, oy, bw, bh, 10);
       ctx.fill();
-      // 两端流光：开局低速不出现，速度越快越明显 —— 左右两端各一道向上流动的流光（柔光柱 + 亮芯 + 循环上升的光珠 + 端边亮线 + 顶角亮点）
-      var flowK = Math.pow(clamp((speed - 170) / 380, 0, 1), 1.1);
+      // 两端流光：开局低速不出现，速度越快/等级越高越明显 —— 左右两端各一道向上流动的流光（柔光柱 + 亮芯 + 循环上升光珠 + 端边亮线 + 顶角亮点 + 高等级飞溅光点）
+      var flowK = Math.min(1.35, Math.pow(clamp((speed - 170) / 380, 0, 1), 1.1) * (0.72 + lvK * 0.5) + lvK * 0.27 + comboHeat() * 0.06);
       if (flowK > 0.02 && !ob.ended) {
-        var fBeat = 0.86 + kickO * 0.28;
-        var fLen = (16 + 78 * flowK) * fBeat;
-        var fW = 2.4 + 4.4 * flowK;
+        var fBeat = 0.86 + kickO * 0.28 + lvK * 0.1;
+        var fLen = (16 + 78 * flowK) * fBeat * (1 + lvK * 0.34);
+        var fW = 2.4 + 4.4 * flowK + lvK * 1.2;
         var fspCol = streakSprite(col), fspStar = streakSprite(pal.star), fspGlow = softSprite(pal.star);
+        var fbN = 2 + (lvK > 0.55 ? 1 : 0);
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         for (var fsd = 0; fsd < 2; fsd++) {
           var fsg = fsd ? -1 : 1;
           var fcx = fsd ? ox + bw - fW * 0.5 : ox + fW * 0.5;   // 光柱中心：贴住左右端边
-          var sway = Math.sin(time * 6.2 + ob.x * 0.013 + fsd * 1.9) * (0.9 + 1.9 * flowK);
+          var sway = Math.sin(time * (6.2 + lvK * 2) + ob.x * 0.013 + fsd * 1.9) * (0.9 + 1.9 * flowK);
           var fA = Math.min(1, (0.4 + 0.6 * flowK) * fBeat);
           if (fspCol) {
             ctx.save();
@@ -4347,10 +4589,10 @@
             }
             ctx.restore();
           }
-          // 循环上升的光珠：沿光柱向上滚，越往上越淡
+          // 循环上升的光珠：沿光柱向上滚，越往上越淡；等级越高颗数越多、速度越快
           if (fspGlow) {
-            for (var fb = 0; fb < 2; fb++) {
-              var fph = (time * (1.15 + 0.55 * flowK) + fb * 0.5 + fsd * 0.27 + ob.x * 0.004) % 1;
+            for (var fb = 0; fb < fbN; fb++) {
+              var fph = (time * (1.15 + 0.55 * flowK + lvK * 0.45) * (1 + fb * 0.12) + fb * (1 / fbN) + fsd * 0.27 + ob.x * 0.004) % 1;
               var fby = oy + 2 - fph * fLen * 0.9;
               var fbx = fcx + sway * fph * 1.4;
               var fbr = (2.4 + 3.6 * flowK) * (0.7 + 0.3 * Math.sin(fph * Math.PI));
@@ -4364,16 +4606,36 @@
           var rimX = fsd ? ox + bw - 3.2 : ox;
           ctx.globalAlpha = rimA * 0.5;
           ctx.fillStyle = css(col);
-          ctx.fillRect(rimX - 1.4, oy + 2, 4.6, bh - 4);
+          ctx.fillRect(rimX - 1.4, oy + 2, 4.6 + lvK * 1.6, bh - 4);
           ctx.globalAlpha = rimA;
           ctx.fillStyle = css(pal.star);
-          ctx.fillRect(rimX, oy + 2, 1.8, bh - 4);
+          ctx.fillRect(rimX, oy + 2, 1.8 + lvK * 0.8, bh - 4);
           // 顶角亮点：光柱根部的小亮点，随底鼓呼吸
           if (fspGlow) {
             ctx.globalAlpha = Math.min(1, (0.5 + 0.4 * flowK) * (0.7 + 0.3 * Math.sin(time * 6.6 + fsd * 2.2)));
-            var fdr = 5 + flowK * 6;
+            var fdr = 5 + flowK * 6 + lvK * 3;
             ctx.drawImage(fspGlow, fcx - fdr, oy + 1 - fdr, fdr * 2, fdr * 2);
           }
+          // LV5+：沿端边向上飞溅的细碎光点，等级越高越密
+          if (level >= 5 && qTier > 0) {
+            var spN = 2 + Math.floor(lvK * 3);
+            for (var fsi = 0; fsi < spN; fsi++) {
+              var sph = (time * (0.9 + lvK * 0.7) + fsi / spN + fsd * 0.31 + ob.x * 0.007) % 1;
+              var sry = oy + 4 - sph * fLen * 1.15;
+              var srx = fcx + Math.sin(sph * 6 + fsi * 2.1) * (2 + lvK * 4);
+              ctx.globalAlpha = fA * Math.sin(sph * Math.PI) * (0.5 + lvK * 0.4);
+              ctx.fillStyle = css(fsi % 2 ? pal.star : col);
+              var ssr = 1 + (1 - sph) * (1.2 + lvK);
+              ctx.fillRect(srx - ssr * 0.5, sry - ssr, ssr, ssr * 2); // 竖向短光屑
+            }
+          }
+        }
+        // LV6+：两端之间横过方块表面的能量细流（贴底边，随速度流动）
+        if (level >= 6 && flowK > 0.45) {
+          var scanX = ox + ((time * (0.55 + flowK * 0.6) + ob.x * 0.011) % 1) * bw;
+          ctx.globalAlpha = (0.35 + kickO * 0.3) * Math.min(1, flowK);
+          ctx.fillStyle = css(pal.star);
+          ctx.fillRect(scanX - 1, oy + bh - 3.4, 2.4, bh + 4);
         }
         ctx.restore();
       }
@@ -4731,48 +4993,90 @@
     var TAU2 = Math.PI * 2;
     var wid = cfg.trailW * (1.35 + cb * 0.4 + kick * 0.3 + (od ? 0.3 : 0));
     if (tn >= 2 && orbStyle === 0) {
+      // ===== 流光拖尾：主题丝带 + 沿带奔涌的能量脉冲 + 双股螺旋光丝 + 头部光翼 =====
       if (orbShapeMix < 1) {
         drawRibbonShape(orbShapePrev, tn, wid, cb, kick, od, cfg, 1 - orbShapeMix);
         drawRibbonShape(shp, tn, wid, cb, kick, od, cfg, orbShapeMix);
       } else {
         drawRibbonShape(shp, tn, wid, cb, kick, od, cfg, 1);
       }
-      // 光瀑：两股螺旋光丝缠绕丝带流动 + 尾端流动光珠
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      var spA = softSprite(cfg.hi), spB = softSprite(cfg.glow2);
-      for (var fi = 0; fi < tn; fi++) {
-        var fp = trail[tn - 1 - fi];
-        var ft = fp.life / fp.max;
-        if (ft < 0.08) continue;
+      var maxGapSq2 = Math.pow(player.r * 14, 2);
+      var spA = softSprite(cfg.hi), spB = softSprite(cfg.glow2), spC = softSprite(cfg.accent);
+      var flowSpd = 1.15 + cb * 0.5 + kick * 0.8 + (od ? 0.7 : 0);
+      // 1) 沿丝带奔涌的能量脉冲：3 颗长条光弹从尾端冲向头部，循环不息
+      for (var fc = 0; fc < 3; fc++) {
+        var cph = (time * flowSpd * (0.85 + fc * 0.08) + fc * 0.333) % 1; // 0 尾端 -> 1 头部
+        var cidx = Math.min(tn - 1, Math.max(0, Math.round((1 - cph) * (tn - 1))));
+        var cpt = trail[cidx];
+        var cidx2 = Math.min(tn - 1, Math.max(0, cidx + (cph < 0.5 ? -1 : 1)));
+        var cpt2 = trail[cidx2];
+        var cft = cpt.life / cpt.max;
+        var cr = player.r * (0.5 + 0.38 * wid) * (0.55 + 0.45 * cft) * (0.85 + kick * 0.35);
+        var dx2 = cpt.x - cpt2.x, dy2 = cpt.y - cpt2.y;
+        var dlen = Math.sqrt(dx2 * dx2 + dy2 * dy2) || 1;
+        var ang2 = Math.atan2(dy2, dx2);
+        ctx.save();
+        ctx.translate(cpt.x, cpt.y);
+        ctx.rotate(ang2);
+        if (spA) {
+          ctx.globalAlpha = Math.min(1, 0.46 * cft + 0.14);
+          ctx.drawImage(spA, -cr * 3.8, -cr * 1.7, cr * 7.6, cr * 3.4);
+        }
+        var streakR = Math.min(cr * 2.6, dlen * 1.9 + cr);
+        ctx.globalAlpha = 0.82 * (0.4 + 0.6 * cft);
+        ctx.fillStyle = css(fc === 1 ? cfg.glow2 : cfg.hi, 0.95);
+        ctx.beginPath(); ctx.ellipse(0, 0, streakR, cr * 0.36, 0, 0, TAU2); ctx.fill();
+        ctx.fillStyle = css(cfg.hi, 0.96);
+        ctx.beginPath(); ctx.arc(0, 0, cr * 0.32, 0, TAU2); ctx.fill();
+        ctx.restore();
+      }
+      // 2) 双股螺旋光丝：连续线段 + 波峰亮珠，相位相反，像拧动的光绳
+      var strandOn = qTier === 0 ? 1 : 2;
+      var waveSp = 8.2 + kick * 3 + cb * 1.6 + (od ? 2 : 0);
+      for (var fi = 1; fi < tn - 1; fi++) {
+        var fp = trail[tn - 1 - fi], fpr = trail[tn - 2 - fi];
+        var ft = fp.life / fp.max, ftr = fpr.life / fpr.max;
+        if (ft < 0.07) continue;
+        var gapx = fpr.x - fp.x, gapy = fpr.y - fp.y;
+        if (gapx * gapx + gapy * gapy > maxGapSq2) continue;
         var hw = player.r * wid * Math.pow(ft, 1.4);
-        for (var strand = 0; strand < 2; strand++) {
-          var ph = fi * 0.92 - time * 7.4 + strand * Math.PI;
-          var tw = 0.5 + 0.5 * Math.cos(ph);
-          if (tw < 0.28) continue;
-          var oy = Math.sin(ph) * hw * 1.04;
-          var srad = (1.5 + hw * 0.46) * (0.65 + 0.35 * ft) * tw;
-          var ds = strand ? spB : spA;
-          if (ds) {
-            ctx.globalAlpha = 0.58 * ft * tw;
-            ctx.drawImage(ds, fp.x - srad * 2.4, fp.y + oy - srad * 2.4, srad * 4.8, srad * 4.8);
+        var hwr = player.r * wid * Math.pow(ftr, 1.4);
+        for (var strand = 0; strand < strandOn; strand++) {
+          var ph0 = fi * 0.95 - time * waveSp + strand * Math.PI;
+          var ph1 = (fi - 1) * 0.95 - time * waveSp + strand * Math.PI;
+          var s0x = fp.x + Math.cos(ph0) * hw * 0.34;
+          var y0s = fp.y + Math.sin(ph0) * hw * 1.02;
+          var s1x = fpr.x + Math.cos(ph1) * hwr * 0.34;
+          var y1s = fpr.y + Math.sin(ph1) * hwr * 1.02;
+          ctx.strokeStyle = css(strand ? cfg.glow2 : cfg.hi, (0.24 + 0.22 * ft + snare * 0.1) * (0.7 + kick * 0.3));
+          ctx.lineWidth = Math.max(0.8, player.r * 0.24 * ft * wid * (1 + kick * 0.3));
+          ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(s0x, y0s); ctx.lineTo(s1x, y1s); ctx.stroke();
+          // 朝前的波峰亮珠
+          if (Math.sin(ph0) > 0.55) {
+            var srad = (1.3 + hw * 0.34) * (0.6 + 0.4 * ft);
+            var ds = strand ? spB : spC;
+            if (ds) { ctx.globalAlpha = 0.5 * ft; ctx.drawImage(ds, fp.x - srad * 2.6, y0s - srad * 2.6, srad * 5.2, srad * 5.2); }
+            ctx.globalAlpha = 0.85 * ft;
+            ctx.fillStyle = css(cfg.hi, 0.9);
+            ctx.beginPath(); ctx.arc(fp.x, y0s, srad * 0.42, 0, TAU2); ctx.fill();
           }
         }
       }
-      // 拖尾中段流动的亮珠：每隔几帧沿带滑行
-      for (var fb = 1; fb < 3; fb++) {
-        var beadIdx = tn - 1 - Math.floor(((time * 56 + fb * 53) % Math.max(1, tn * 3.4)) / 3.4);
-        if (beadIdx < 0 || beadIdx >= tn) continue;
-        var bp = trail[beadIdx];
-        var bt = bp.life / bp.max;
-        var br = player.r * (0.26 + 0.3 * bt) * wid;
-        if (spA) {
-          ctx.globalAlpha = 0.62 * bt;
-          ctx.drawImage(spA, bp.x - br * 3, bp.y - br * 2.2, br * 6, br * 4.4);
+      // 3) 头部光翼：底鼓 / 军鼓时从球周甩出的旋转弧光
+      if (kick > 0.06 || snare > 0.1) {
+        ctx.lineCap = 'round';
+        var wingA = 0.18 + kick * 0.42 + snare * 0.18;
+        for (var wing = 0; wing < 2; wing++) {
+          var wbase = time * (4.2 + cb * 1.4) + wing * Math.PI;
+          ctx.strokeStyle = css(wing ? cfg.accent : cfg.hi, wingA * (0.6 + cb * 0.4));
+          ctx.lineWidth = 1.4 + kick * 2.2;
+          ctx.beginPath();
+          ctx.arc(player.x, player.y, player.r * (1.45 + kick * 0.36), wbase, wbase + 0.6 + kick * 0.5 + snare * 0.25);
+          ctx.stroke();
         }
-        ctx.globalAlpha = 0.75 * bt;
-        ctx.fillStyle = css(cfg.hi, 0.9);
-        ctx.beginPath(); ctx.ellipse(bp.x, bp.y, br * 1.25, br * 0.62, 0, 0, TAU2); ctx.fill();
       }
       ctx.restore();
     } else if (tn >= 2 && orbStyle === 1) {
@@ -4866,36 +5170,82 @@
     var halo = cfg.halo || 1;
     var TAU2 = Math.PI * 2;
     if (st === 0) {
+      // ===== 流光背光：双层流动星轨（渐隐弧段 + 埋头光珠）+ 反向扫光弧 + 随速度偏移的星云晕 =====
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      var hR = pr * (3.0 + kick * 0.8 + cb * 0.45 + (od ? 0.6 : 0)) * halo;
+      var flowV0 = clamp(Math.abs(player.vx || 0) / 620, 0, 1);
+      var hR = pr * (3.0 + kick * 0.9 + cb * 0.5 + flowV0 * 0.28 + (od ? 0.6 : 0)) * halo;
       var sp1 = softSprite(cfg.glow), sp2 = softSprite(cfg.glow2);
-      if (sp1) { ctx.globalAlpha = 0.56 * alpha; ctx.drawImage(sp1, px - hR, py - hR, hR * 2, hR * 2); }
-      if (sp2) { ctx.globalAlpha = (0.32 + kick * 0.16) * alpha; ctx.drawImage(sp2, px - hR * 0.8, py - hR * 0.8, hR * 1.6, hR * 1.6); }
+      if (sp1) { ctx.globalAlpha = (0.5 + kick * 0.16) * alpha; ctx.drawImage(sp1, px - hR, py - hR, hR * 2, hR * 2); }
+      if (sp2) {
+        var hR2 = hR * (0.76 + 0.09 * Math.sin(time * 3.1));
+        ctx.globalAlpha = (0.3 + kick * 0.2 + snare * 0.14) * alpha;
+        ctx.drawImage(sp2, px - hR2 + Math.cos(time * 2.2) * pr * 0.34, py - hR2 + Math.sin(time * 1.9) * pr * 0.34, hR2 * 2, hR2 * 2);
+      }
       // 两道倾斜星轨
-      var tiltA = shp === 'veil' ? -0.62 : (shp === 'dash' ? -0.28 : -0.46);
-      var roll = time * (0.55 + (od ? 0.5 : 0));
+      var tiltA = shp === 'veil' ? -0.66 : (shp === 'dash' ? -0.3 : (shp === 'orbit' ? -0.2 : -0.48));
+      var rollSp = 1.05 + flowV0 * 1.15 + cb * 0.38 + (od ? 0.55 : 0);
       for (var oi = 0; oi < 2; oi++) {
-        var orx = pr * (2.05 - oi * 0.42) * halo;
-        var ory = orx * (0.36 + oi * 0.08);
-        var tl = tiltA + (oi ? 0.5 : 0);
+        var orx = pr * (2.15 - oi * 0.46 + kick * 0.14) * halo;
+        var ory = orx * (0.34 + oi * 0.1);
+        var tl = tiltA + (oi ? 0.56 : 0);
+        var dirS = oi ? 1 : -1;
+        var roll = time * rollSp * dirS + oi * 1.9;
         ctx.save();
         ctx.translate(px, py);
         ctx.rotate(tl);
-        ctx.strokeStyle = css(oi ? cfg.trailB : cfg.trailA, (oi ? 0.32 : 0.4 + kick * 0.16) * alpha);
-        ctx.lineWidth = oi ? 1.1 : 1.6;
-        if (shp === 'dash' || shp === 'orbit') { try { ctx.setLineDash([5, 4]); } catch (e) {} ctx.lineDashOffset = -time * 26 * (oi ? -1 : 1); }
-        ctx.beginPath();
-        ctx.ellipse(0, 0, orx, ory, 0, roll * (oi ? -1 : 1), roll * (oi ? -1 : 1) + (shp === 'veil' ? 2.4 : 1.7));
-        ctx.stroke();
+        // 轨道底弧（淡）
+        ctx.strokeStyle = css(oi ? cfg.trailB : cfg.trailA, (0.13 + kick * 0.08) * alpha);
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.ellipse(0, 0, orx, ory, 0, 0, TAU2); ctx.stroke();
+        // 渐隐尾迹：6 段弧，越靠近光头越亮越粗
+        var segN = 6, segSpan = shp === 'veil' ? 1.15 : 0.9;
+        for (var sg = 0; sg < segN; sg++) {
+          var sp0 = roll - dirS * (sg + 1) * segSpan / segN;
+          var sp1b = roll - dirS * sg * segSpan / segN;
+          var saF = Math.pow(1 - sg / segN, 1.45);
+          ctx.strokeStyle = css(sg % 2 ? (oi ? cfg.trailA : cfg.glow2) : (oi ? cfg.trailB : cfg.hi), (0.14 + 0.62 * saF) * (0.55 + kick * 0.32 + cb * 0.22) * alpha);
+          ctx.lineWidth = (0.8 + saF * 2.6) * (1 + kick * 0.28);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.ellipse(0, 0, orx, ory, 0, Math.min(sp0, sp1b), Math.max(sp0, sp1b));
+          ctx.stroke();
+        }
+        // 沿轨道滑行的两颗光珠（一主一尾）
+        for (var ob2 = 0; ob2 < 2; ob2++) {
+          var oang = roll - dirS * ob2 * 0.42;
+          var hx = Math.cos(oang) * orx, hy = Math.sin(oang) * ory;
+          var hsp = softSprite(ob2 ? (oi ? cfg.trailA : cfg.sparkA) : (oi ? cfg.glow2 : cfg.hi));
+          var hr2 = pr * ((ob2 ? 0.16 : 0.26) + 0.08 * Math.sin(time * 9 + oi + ob2) + kick * 0.07);
+          if (hsp) {
+            ctx.globalAlpha = (ob2 ? 0.4 : 0.64 + kick * 0.24) * (0.85 + 0.15 * saF) * alpha;
+            ctx.drawImage(hsp, hx - hr2 * 2.8, hy - hr2 * 2.8, hr2 * 5.6, hr2 * 5.6);
+          }
+          ctx.globalAlpha = (ob2 ? 0.5 : 0.8 + kick * 0.18) * alpha;
+          ctx.fillStyle = css(cfg.hi, 0.95);
+          ctx.beginPath(); ctx.arc(hx, hy, hr2 * 0.62, 0, TAU2); ctx.fill();
+        }
         ctx.restore();
       }
-      // 贴着球体的两段反向扫过的流光弧
-      ctx.strokeStyle = css(cfg.hi, (0.32 + kick * 0.26) * alpha);
-      ctx.lineWidth = 1.8;
-      ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.arc(px, py, pr * 1.42, time * 1.9, time * 1.9 + 0.9); ctx.stroke();
-      ctx.beginPath(); ctx.arc(px, py, pr * 1.42, time * 1.9 + Math.PI, time * 1.9 + Math.PI + 0.6); ctx.stroke();
+      // 贴着球体反向扫过的渐隐流光弧（随拖动速度与底鼓加速）
+      var arcSp = 2.2 + flowV0 * 1.7 + kick * 1.5 + (od ? 0.8 : 0);
+      for (var ai = 0; ai < 2; ai++) {
+        var adir = ai ? -1 : 1;
+        var abase = time * arcSp * adir + ai * Math.PI;
+        var span = 0.6 + kick * 0.38 + cb * 0.24;
+        var arad = pr * (1.42 + ai * 0.13 + kick * 0.1);
+        ctx.lineCap = 'round';
+        for (var asg = 0; asg < 4; asg++) {
+          var a0 = abase + adir * asg * span / 4;
+          var a1 = abase + adir * (asg + 1) * span / 4;
+          var af = 1 - asg / 4;
+          ctx.strokeStyle = css(asg === 0 ? cfg.hi : (ai ? cfg.accent : cfg.trailA), (0.12 + af * 0.56) * (0.58 + kick * 0.38) * alpha);
+          ctx.lineWidth = (1 + af * 2.4) * (1 + kick * 0.32);
+          ctx.beginPath();
+          ctx.arc(px, py, arad, Math.min(a0, a1), Math.max(a0, a1));
+          ctx.stroke();
+        }
+      }
       ctx.restore();
       if (shp === 'tendril') {
         ctx.strokeStyle = css(cfg.deep, 0.5 * alpha); ctx.lineWidth = 2;
@@ -4904,29 +5254,53 @@
       return;
     }
     if (st === 1) {
+      // ===== 焰尾背光：绕球全周 360° 均匀燃烧的火舌环（外圈大焰 + 贴球内焰），持续不断、只随节拍起伏 =====
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      var fR = pr * (3.3 + kick * 1.0 + cb * 0.5 + (od ? 0.7 : 0)) * halo;
+      var fR = pr * (3.5 + kick * 1.0 + cb * 0.5 + (od ? 0.75 : 0)) * halo;
       var fg1 = softSprite(cfg.glow), fg2 = softSprite(cfg.glow2);
-      if (fg1) { ctx.globalAlpha = 0.48 * alpha; ctx.drawImage(fg1, px - fR, py - fR * 0.94, fR * 2, fR * 2); }
-      if (fg2) { ctx.globalAlpha = (0.3 + kick * 0.14) * alpha; ctx.drawImage(fg2, px - fR * 0.85, py - fR * 0.85, fR * 1.7, fR * 1.7); }
-      // 升腾的火舌：沿球体两侧偏上排开，火苗统一向上窜（外层柔焰 + 个别亮芯）
-      var nT = shp === 'inferno' ? 7 : (shp === 'plume' ? 6 : 5);
-      for (var ti = 0; ti < nT; ti++) {
-        var u = nT > 1 ? ti / (nT - 1) : 0.5;
-        var ang0 = -Math.PI * 0.5 + (u - 0.5) * 2.2;
-        var fk = 0.72 + 0.28 * Math.sin(time * 9 + ti * 2.3) + kick * 0.32;
-        var len = pr * (1.35 + (ti % 2) * 0.32 + (od ? 0.35 : 0)) * fk;
-        var wid = pr * (0.4 + 0.1 * Math.sin(time * 7.3 + ti * 1.3));
-        var bx = px + Math.cos(ang0) * pr * 0.86, by = py + Math.sin(ang0) * pr * 0.8;
-        var fang = Math.sin(time * 5.4 + ti * 1.8) * 0.26 + (u - 0.5) * 0.5;
-        drawFlameAt(bx, by, fang, len, wid, ti % 2 ? cfg.glow2 : cfg.glow, (0.32 + kick * 0.18) * alpha);
-        if (ti % 2 === 0) drawFlameAt(bx, by, fang, len * 0.62, wid * 0.5, cfg.trailA, (0.26 + kick * 0.16) * alpha);
+      if (fg1) { ctx.globalAlpha = (0.46 + kick * 0.16) * alpha; ctx.drawImage(fg1, px - fR, py - fR * 0.96, fR * 2, fR * 2); }
+      if (fg2) {
+        var fR2 = fR * (0.82 + 0.06 * Math.sin(time * 2.6));
+        ctx.globalAlpha = (0.3 + kick * 0.16 + snare * 0.1) * alpha;
+        ctx.drawImage(fg2, px - fR2, py - fR2, fR2 * 2, fR2 * 2);
       }
-      // 热浪环（随底鼓扩张变淡的淡环）
-      ctx.strokeStyle = css(cfg.glow, (0.14 + kick * 0.22) * alpha);
+      // 外圈火舌：全周均匀分布 8~11 簇，缓慢绕球旋转，每一簇都有独立的持续闪烁相位
+      var nT = shp === 'inferno' ? 11 : (shp === 'plume' ? 10 : (shp === 'solar' ? 12 : 9));
+      var rotF = time * 0.42;
+      for (var ti = 0; ti < nT; ti++) {
+        var u = ti / nT;
+        var ang0 = u * TAU2 + rotF + Math.sin(time * 1.6 + ti * 2.1) * 0.14;
+        // 沿圆周的渐层：每簇火的长度/亮度错开，避免整齐呆板
+        var flick = 0.72 + 0.28 * Math.sin(time * (8.6 + (ti % 3) * 0.7) + ti * 2.3) + kick * 0.26 + cb * 0.1;
+        var rad0 = pr * (0.88 + 0.04 * Math.sin(time * 5.2 + ti * 1.4));
+        var bx = px + Math.cos(ang0) * rad0, by = py + Math.sin(ang0) * rad0;
+        // 火焰方向：径向向外 50% + 向上 70%，保证侧面/底部火舌也向上舔
+        var dxF = Math.cos(ang0) * 0.52, dyF = Math.sin(ang0) * 0.5 - 0.74;
+        var fang = Math.atan2(dyF, dxF) + Math.sin(time * 7.6 + ti * 1.7) * 0.22;
+        var len = pr * (1.02 + (ti % 3 === 0 ? 0.34 : (ti % 3 === 1 ? 0.16 : 0)) + (od ? 0.32 : 0)) * flick * (1 + cb * 0.18);
+        var wid = pr * (0.3 + 0.08 * Math.sin(time * 6.4 + ti * 1.9)) * (0.82 + 0.24 * flick);
+        var fcol = ti % 3 === 0 ? cfg.glow2 : (ti % 3 === 1 ? cfg.glow : cfg.trailA);
+        drawFlameAt(bx, by, fang, len, wid, fcol, (0.32 + kick * 0.16 + cb * 0.08) * (0.72 + 0.28 * flick) * alpha);
+        drawFlameAt(bx, by, fang, len * 0.62, wid * 0.52, cfg.hi, (0.28 + kick * 0.16) * (0.72 + 0.28 * flick) * alpha);
+      }
+      // 贴球内焰环：绕球一周持续舔动的短火舌（与外圈错开相位，让球面和边缘都像在烧）
+      var nI = 8;
+      for (var ii = 0; ii < nI; ii++) {
+        var ia = (ii / nI) * TAU2 - rotF * 0.8 + 0.35;
+        var ix = px + Math.cos(ia) * pr * 1.02, iy = py + Math.sin(ia) * pr * 0.98;
+        var ifl = 0.7 + 0.3 * Math.sin(time * 11.5 + ii * 2.4);
+        var idx = Math.cos(ia) * 0.62, idy = Math.sin(ia) * 0.5 - 0.7;
+        var iang = Math.atan2(idy, idx) + Math.sin(time * 8.8 + ii * 1.5) * 0.2;
+        drawFlameAt(ix, iy, iang, pr * (0.62 + 0.14 * (ii % 2)) * ifl, pr * 0.2, ii % 2 ? cfg.hi : cfg.trailA, (0.3 + kick * 0.15) * (0.7 + 0.3 * ifl) * alpha);
+      }
+      // 热浪环：持续存在的双层呼吸环，底鼓时扩张变亮
+      ctx.strokeStyle = css(cfg.glow, (0.16 + kick * 0.22) * alpha);
       ctx.lineWidth = 2 + kick * 2;
-      ctx.beginPath(); ctx.arc(px, py, pr * (1.75 + kick * 0.4), 0, TAU2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(px, py, pr * (1.78 + kick * 0.42), 0, TAU2); ctx.stroke();
+      ctx.strokeStyle = css(cfg.trailA, (0.1 + kick * 0.16) * alpha);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(px, py, pr * (1.5 + 0.08 * Math.sin(time * 4.2)), 0, TAU2); ctx.stroke();
       ctx.restore();
       return;
     }
@@ -5009,50 +5383,84 @@
     if (alpha <= 0.01) return;
     var TAU2 = Math.PI * 2;
     if (st === 0) {
+      // ===== 流光前景：缠绕球体的曲光带 + 带尾迹的轨道光珠 + 节拍共振双环 =====
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = alpha;
-      var nPearl = 3 + (cb > 0.4 ? 1 : 0) + (od ? 1 : 0);
-      for (var pi = 0; pi < nPearl; pi++) {
-        var tilt = -0.5 + pi * 0.58;
-        var rx = pr * (1.72 + pi * 0.1), ry = rx * (0.42 + pi * 0.06);
-        var dir = pi % 2 ? 1 : -1;
-        var ang = time * (1.5 + pi * 0.32) * dir * (1 + cb * 0.5 + (od ? 0.5 : 0)) + pi * 2.1;
-        var ca = Math.cos(ang), sa = Math.sin(ang);
-        var ex = ca * rx, ey = sa * ry;
-        var wx = px + ex * Math.cos(tilt) - ey * Math.sin(tilt);
-        var wy = py + ex * Math.sin(tilt) + ey * Math.cos(tilt);
-        var depth = 0.45 + 0.55 * (sa * 0.5 + 0.5);
-        // 珠后短尾弧（沿轨道拖一小段）
-        ctx.strokeStyle = css(pi % 2 ? cfg.trailB : cfg.trailA, 0.42 * depth);
-        ctx.lineWidth = pr * 0.14;
-        ctx.lineCap = 'round';
+      var flowV1 = clamp(Math.abs(player.vx || 0) / 620, 0, 1);
+      var beatP2 = kick * 0.6 + snare * 0.3;
+      // 1) 曲光带：2~3 条相位错开的椭圆光丝，绕球持续旋转，明暗随相位起伏
+      var nStrand = 2 + (cb > 0.35 ? 1 : 0);
+      for (var st2 = 0; st2 < nStrand; st2++) {
+        var sTilt = time * (0.7 + st2 * 0.35 + flowV1 * 0.3) * (st2 % 2 ? -1 : 1) + st2 * 1.1;
+        var sRx = pr * (1.55 + st2 * 0.17), sRy = sRx * (0.34 + st2 * 0.08);
+        var sDir = st2 % 2 ? -1 : 1;
         ctx.save();
         ctx.translate(px, py);
-        ctx.rotate(tilt);
-        ctx.beginPath();
-        ctx.ellipse(0, 0, rx, ry, 0, ang - dir * 0.6, ang);
-        ctx.stroke();
+        ctx.rotate(sTilt);
+        for (var q2 = 0; q2 < 10; q2++) {
+          var q0 = q2 * 0.628 + time * (2.0 + st2 * 0.4) * sDir + st2;
+          var q1 = q0 + 0.628 * sDir;
+          var qa = 0.1 + 0.38 * Math.pow(Math.abs(Math.sin(q0 * 0.5 + time * 1.2)), 2);
+          ctx.strokeStyle = css(st2 === 1 ? cfg.trailB : (st2 === 2 ? cfg.accent : cfg.hi), (qa + beatP2 * 0.16) * alpha);
+          ctx.lineWidth = (1.0 + qa * 2.8) * (1 + kick * 0.28);
+          ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.ellipse(0, 0, sRx, sRy, 0, Math.min(q0, q1), Math.max(q0, q1)); ctx.stroke();
+        }
         ctx.restore();
-        // 光珠：柔光 + 亮核
-        var prd = pr * (0.2 + 0.06 * Math.sin(time * 5 + pi * 1.7)) * depth;
+      }
+      // 2) 轨道光珠：3~6 颗，带方向性短尾弧 + 十字小闪
+      var nPearl = 3 + (cb > 0.3 ? 1 : 0) + (cb > 0.7 ? 1 : 0) + (od ? 1 : 0);
+      for (var pi = 0; pi < nPearl; pi++) {
+        var tilt = -0.52 + pi * 0.44;
+        var rx = pr * (1.72 + (pi % 3) * 0.16), ry = rx * (0.4 + (pi % 2) * 0.1);
+        var dir = pi % 2 ? 1 : -1;
+        var ang = time * (1.55 + pi * 0.31 + flowV1 * 0.65) * dir * (1 + cb * 0.45 + (od ? 0.5 : 0)) + pi * 2.1;
+        var ca = Math.cos(ang), sa = Math.sin(ang);
+        var ex = ca * rx, ey = sa * ry;
+        var ct = Math.cos(tilt), stt = Math.sin(tilt);
+        var wx = px + ex * ct - ey * stt;
+        var wy = py + ex * stt + ey * ct;
+        var depth = 0.45 + 0.55 * (sa * 0.5 + 0.5);
+        // 尾迹：从当前角往后拖一段短弧
+        ctx.strokeStyle = css(pi % 2 ? cfg.trailB : cfg.trailA, (0.3 + beatP2 * 0.2) * depth * alpha);
+        ctx.lineWidth = pr * (0.09 + 0.05 * depth) * (1 + kick * 0.3);
+        ctx.lineCap = 'round';
+        ctx.save(); ctx.translate(px, py); ctx.rotate(tilt);
+        var ta0 = ang - dir * (0.45 + kick * 0.25), ta1 = ang;
+        ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, Math.min(ta0, ta1), Math.max(ta0, ta1)); ctx.stroke();
+        ctx.restore();
+        // 光珠：柔光 + 亮核 + 十字小闪
+        var prd = pr * (0.19 + 0.06 * Math.sin(time * 5 + pi * 1.7) + kick * 0.05) * depth;
         var psp = softSprite(pi % 2 ? cfg.hi : cfg.sparkA);
         if (psp) {
-          ctx.globalAlpha = 0.72 * depth * alpha;
-          ctx.drawImage(psp, wx - prd * 3.2, wy - prd * 3.2, prd * 6.4, prd * 6.4);
+          ctx.globalAlpha = (0.62 + beatP2 * 0.22) * depth * alpha;
+          ctx.drawImage(psp, wx - prd * 3.4, wy - prd * 3.4, prd * 6.8, prd * 6.8);
         }
         ctx.globalAlpha = alpha;
-        ctx.fillStyle = css(pi % 2 ? cfg.sparkA : cfg.hi, 0.92 * depth);
+        ctx.fillStyle = css(pi % 2 ? cfg.sparkA : cfg.hi, 0.94 * depth);
         ctx.beginPath(); ctx.arc(wx, wy, prd, 0, TAU2); ctx.fill();
+        if (pi % 2 === 0 && prd > 1.2) {
+          pathStar4(wx, wy, prd * (2.3 + kick * 0.9), prd * 0.24);
+          ctx.fill();
+        }
       }
-      // 随底鼓共振的细环
-      ctx.strokeStyle = css(cfg.accent, 0.2 + kick * 0.3 + snare * 0.14);
+      // 3) 节拍共振环：双环反向旋转的弧段，snare 时外扩
+      var ringR = pr * (1.3 + kick * 0.16 + beatP2 * 0.05);
       ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.arc(px, py, pr * (1.26 + kick * 0.14), 0, TAU2); ctx.stroke();
+      for (var rr3 = 0; rr3 < 2; rr3++) {
+        var rbase = time * (rr3 ? -1.7 : 1.3) + rr3 * 1.4;
+        var rspan = Math.PI * (0.42 + kick * 0.34 + snare * 0.2);
+        ctx.strokeStyle = css(rr3 ? cfg.hi : cfg.accent, ((rr3 ? 0.34 : 0.24) + kick * 0.32 + snare * 0.12) * alpha);
+        ctx.beginPath();
+        ctx.arc(px, py, ringR + rr3 * 2.4, rbase, rbase + rspan);
+        ctx.stroke();
+      }
       ctx.restore();
+      // 主题花瓣点缀
       if (shp === 'petal' || shp === 'flower') {
-        for (var pf = 0; pf < 5; pf++) {
-          var pa = time * 1.2 + pf * 1.257;
+        for (var pf = 0; pf < 6; pf++) {
+          var pa = time * 1.2 + pf * 1.047;
           var prr = pr + 12 + Math.sin(time * 2 + pf) * 3;
           ctx.fillStyle = css(cfg.trailA, 0.55 * alpha);
           ctx.beginPath();
@@ -5063,40 +5471,69 @@
       return;
     }
     if (st === 1) {
+      // ===== 焰尾前景：全周持续燃烧的火冠环（不再集中在球顶）+ 球面游走熔斑 + 熔核亮斑 =====
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      // 球顶火苗冠：中间一缕最高，两侧各一缕矮些，随节拍窜高摆动
-      var crown = [[-0.55, 0.56], [0, 0.9], [0.55, 0.56]];
-      for (var ci = 0; ci < crown.length; ci++) {
-        var cx0 = crown[ci][0], cl = crown[ci][1];
-        var fph = time * (8.5 + ci * 1.3) + ci * 1.9;
-        var sway = Math.sin(fph) * 0.34 + cx0 * 0.5;
-        var fl = pr * cl * (0.92 + 0.2 * Math.sin(time * 11 + ci) + kick * 0.34) * (shp === 'solar' ? 1.2 : 1);
-        var fw = pr * 0.25 * (0.85 + 0.2 * Math.sin(time * 6 + ci));
-        var bx = px + cx0 * pr * 0.76, by = py - pr * 1.02;
-        drawFlameAt(bx, by, sway, fl, fw, ci % 2 ? cfg.trailA : cfg.glow, (0.42 + kick * 0.18) * alpha);
-        drawFlameAt(bx, by, sway, fl * 0.58, fw * 0.5, cfg.hi, (0.34 + kick * 0.2) * alpha);
+      // 1) 绕球一周的前景火舌环：与背光错相，9 簇均匀分布持续闪烁
+      var nFg = shp === 'inferno' ? 10 : (shp === 'solar' ? 11 : 9);
+      var rotFg = -time * 0.34;
+      for (var ci = 0; ci < nFg; ci++) {
+        var cu = ci / nFg;
+        var cang = cu * TAU2 + rotFg + Math.sin(time * 1.9 + ci * 1.7) * 0.1;
+        var cfl = 0.78 + 0.22 * Math.sin(time * (9.2 + (ci % 2) * 1.3) + ci * 2.1) + kick * 0.24;
+        var cr0 = pr * (1.02 + 0.03 * Math.sin(time * 6 + ci));
+        var cbx = px + Math.cos(cang) * cr0, cby = py + Math.sin(cang) * cr0;
+        // 向上偏置的火舌朝向
+        var cfang = Math.atan2(Math.sin(cang) * 0.55 - 0.78, Math.cos(cang) * 0.6) + Math.sin(time * 8.2 + ci * 1.4) * 0.24;
+        var cflen = pr * (0.7 + (ci % 3 === 0 ? 0.24 : (ci % 3 === 1 ? 0.08 : 0.16)) + (shp === 'solar' ? 0.18 : 0)) * cfl * (1 + kick * 0.2);
+        var cfwid = pr * 0.22 * (0.85 + 0.2 * Math.sin(time * 6.8 + ci));
+        drawFlameAt(cbx, cby, cfang, cflen, cfwid, ci % 3 === 0 ? cfg.trailA : (ci % 3 === 1 ? cfg.glow : cfg.glow2), (0.36 + kick * 0.17) * (0.72 + 0.28 * cfl) * alpha);
+        drawFlameAt(cbx, cby, cfang, cflen * 0.55, cfwid * 0.48, cfg.hi, (0.34 + kick * 0.18) * (0.72 + 0.28 * cfl) * alpha);
       }
-      // 熔核亮斑
+      // 2) 球面边缘游走的熔斑：四颗小熔核沿球面缓慢公转（露出一半在球面上，像表面在持续燃烧）
+      var msp = softSprite(cfg.hi), msp2 = softSprite(cfg.trailA);
+      for (var mi = 0; mi < 4; mi++) {
+        var ma = time * (0.8 + mi * 0.14) + mi * 1.57;
+        var mr = pr * 0.68;
+        var mx = px + Math.cos(ma) * mr, my = py + Math.sin(ma * 1.1) * mr * 0.82;
+        var msr = pr * (0.24 + 0.05 * Math.sin(time * 8 + mi * 2));
+        if (msp2 && mi % 2) { ctx.globalAlpha = 0.42 * alpha; ctx.drawImage(msp2, mx - msr * 2, my - msr * 2, msr * 4, msr * 4); }
+        if (msp && !(mi % 2)) { ctx.globalAlpha = 0.5 * alpha; ctx.drawImage(msp, mx - msr * 1.8, my - msr * 1.8, msr * 3.6, msr * 3.6); }
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = css(cfg.hi, 0.55 + 0.25 * Math.sin(time * 10 + mi));
+        ctx.beginPath(); ctx.arc(mx, my, msr * 0.34, 0, TAU2); ctx.fill();
+      }
+      // 3) 熔核亮斑（整体暖光，随底鼓与军鼓明灭）
       var coreS = softSprite(cfg.hi);
-      var cr = pr * (0.56 + 0.08 * Math.sin(time * 13));
-      if (coreS) { ctx.globalAlpha = 0.75 * alpha; ctx.drawImage(coreS, px - cr, py + pr * 0.1 - cr, cr * 2, cr * 2); }
+      var cr = pr * (0.58 + 0.08 * Math.sin(time * 13) + kick * 0.08);
+      if (coreS) { ctx.globalAlpha = (0.68 + kick * 0.14) * alpha; ctx.drawImage(coreS, px - cr, py + pr * 0.08 - cr, cr * 2, cr * 2); }
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = css(cfg.hi, (0.2 + snare * 0.22) * alpha);
-      ctx.beginPath(); ctx.arc(px, py, pr * 0.6, 0, TAU2); ctx.fill();
+      ctx.fillStyle = css(cfg.hi, (0.2 + snare * 0.24) * alpha);
+      ctx.beginPath(); ctx.arc(px, py, pr * 0.62, 0, TAU2); ctx.fill();
+      // 4) 表面熔流细弧：4 段随机旋转的亮弧，强调"表面在流动燃烧"
+      ctx.lineCap = 'round';
+      for (var sa2 = 0; sa2 < 4; sa2++) {
+        var sb = time * (1.3 + sa2 * 0.3) * (sa2 % 2 ? -1 : 1) + sa2 * 1.57;
+        ctx.strokeStyle = css(sa2 % 2 ? cfg.trailA : cfg.hi, (0.3 + 0.16 * Math.sin(time * 7 + sa2) + kick * 0.12) * alpha);
+        ctx.lineWidth = pr * 0.12;
+        ctx.beginPath(); ctx.arc(px, py, pr * (0.3 + sa2 * 0.1), sb, sb + 0.9); ctx.stroke();
+      }
       ctx.restore();
-      // 主题形态点缀
+      // 主题形态点缀：改为绕球分布，而不是只堆在顶部
       if (shp === 'pixel') {
-        ctx.fillStyle = css(cfg.hi, (0.5 + kick * 0.3) * alpha);
-        var ps2 = pr * 0.22;
-        ctx.fillRect(px - ps2, py - pr * 1.9 - Math.abs(Math.sin(time * 9)) * pr * 0.5, ps2 * 2, ps2 * 2);
-        ctx.fillRect(px - pr * 0.55, py - pr * 1.5 - Math.abs(Math.sin(time * 8 + 1)) * pr * 0.4, ps2, ps2);
-        ctx.fillRect(px + pr * 0.35, py - pr * 1.45 - Math.abs(Math.sin(time * 8.6 + 2)) * pr * 0.4, ps2, ps2);
+        for (var pi2 = 0; pi2 < 4; pi2++) {
+          var pa2 = time * 1.4 + pi2 * 1.57;
+          var px2 = px + Math.cos(pa2) * pr * 1.45, py2 = py + Math.sin(pa2) * pr * 1.2 - Math.abs(Math.sin(time * 9 + pi2)) * pr * 0.35;
+          var ps2 = pr * 0.2;
+          ctx.fillStyle = css(cfg.hi, (0.45 + kick * 0.3) * alpha);
+          ctx.fillRect(px2 - ps2, py2 - ps2, ps2 * 2, ps2 * 2);
+        }
       } else if (shp === 'shard') {
-        ctx.fillStyle = css(cfg.hi, (0.45 + kick * 0.25) * alpha);
-        for (var sh2 = 0; sh2 < 2; sh2++) {
-          var shx = px + (sh2 ? 1 : -1) * pr * 0.5, shy = py - pr * (1.25 + 0.2 * sh2);
-          ctx.beginPath(); ctx.moveTo(shx, shy - pr * 0.5); ctx.lineTo(shx + pr * 0.2, shy); ctx.lineTo(shx, shy + pr * 0.3); ctx.lineTo(shx - pr * 0.2, shy); ctx.closePath(); ctx.fill();
+        for (var sh2 = 0; sh2 < 3; sh2++) {
+          var sha = time * 0.9 + sh2 * 2.094;
+          var shx = px + Math.cos(sha) * pr * 1.5, shy = py + Math.sin(sha) * pr * 1.25;
+          ctx.fillStyle = css(cfg.hi, (0.42 + kick * 0.25) * alpha);
+          ctx.beginPath(); ctx.moveTo(shx, shy - pr * 0.4); ctx.lineTo(shx + pr * 0.18, shy); ctx.lineTo(shx, shy + pr * 0.26); ctx.lineTo(shx - pr * 0.18, shy); ctx.closePath(); ctx.fill();
         }
       } else if (shp === 'void') {
         ctx.strokeStyle = css(cfg.glow2, (0.4 + snare * 0.25) * alpha);
@@ -5177,6 +5614,101 @@
     }
   }
 
+  // 随连击增强的小球特殊效果：连击等级越高，光环层数/能量珠/棱光/刻度环/星冕依次解锁
+  //   Lv1(3连) 双环弧光 → Lv2(5连) 环绕能量珠带尾焰 → Lv3(9连) 放射棱光 → Lv4(14连) 外层刻度环 → Lv5(20连) 星冕+爆裂环
+  function drawComboAura(px, py, pr, cfg, st, od, kick, snare, cb) {
+    if (combo < 2) return;
+    var cl = comboLevel();
+    var heat = comboHeat();
+    var TAU2 = Math.PI * 2;
+    var t = time;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    // Lv1(3 连起)：三圈反向旋转渐隐弧
+    var rr = pr * (1.62 + heat * 0.55 + kick * 0.14);
+    ctx.lineCap = 'round';
+    for (var i = 0; i < 3; i++) {
+      var dir = i % 2 ? -1 : 1;
+      var base = t * (2.2 + i * 0.7 + heat * 1.7) * dir + i * 2.1;
+      var span = Math.PI * (0.32 + heat * 0.24 + kick * 0.16);
+      ctx.strokeStyle = css(i === 0 ? cfg.hi : (i === 1 ? cfg.accent : cfg.ring), (0.26 + heat * 0.36 + kick * 0.16) * (0.72 + 0.28 * Math.sin(t * 5 + i * 1.4)));
+      ctx.lineWidth = 1.4 + heat * 1.8 + (i === 0 ? kick * 1.2 : 0);
+      ctx.beginPath(); ctx.arc(px, py, rr + i * 4.2, base, base + span); ctx.stroke();
+    }
+    // Lv2(5 连起)：环绕能量珠 + 尾焰弧
+    if (cl >= 2) {
+      var nOrb = 3 + cl;
+      var orR = pr * (2.15 + heat * 0.5);
+      ctx.lineCap = 'round';
+      for (var oi = 0; oi < nOrb; oi++) {
+        var odir = oi % 2 ? -1 : 1;
+        var oa = t * (1.5 + heat * 1.2) * odir * 0.75 + oi * (TAU2 / nOrb);
+        var ox = px + Math.cos(oa) * orR, oy = py + Math.sin(oa) * orR * 0.84;
+        var orr = pr * (0.15 + 0.05 * Math.sin(t * 8 + oi) + heat * 0.04);
+        // 尾焰弧
+        ctx.strokeStyle = css(oi % 2 ? cfg.trailB : cfg.accent, 0.32 + heat * 0.22);
+        ctx.lineWidth = orr * 0.9;
+        var ta0 = oa - odir * (0.5 + heat * 0.3);
+        ctx.beginPath();
+        if (odir > 0) ctx.ellipse(px, py, orR, orR * 0.84, 0, ta0, oa);
+        else ctx.ellipse(px, py, orR, orR * 0.84, 0, oa, ta0);
+        ctx.stroke();
+        var osp = softSprite(oi % 2 ? cfg.accent : cfg.hi);
+        if (osp) {
+          ctx.globalAlpha = 0.55 + 0.25 * Math.sin(t * 9 + oi);
+          ctx.drawImage(osp, ox - orr * 3.2, oy - orr * 3.2, orr * 6.4, orr * 6.4);
+        }
+        ctx.globalAlpha = 0.95;
+        ctx.fillStyle = css(oi % 2 ? cfg.sparkA : cfg.hi, 0.95);
+        ctx.beginPath(); ctx.arc(ox, oy, orr * 0.66, 0, TAU2); ctx.fill();
+      }
+    }
+    // Lv3(9 连起)：放射棱光，连击越高光束越多
+    ctx.globalAlpha = 1;
+    if (cl >= 3) {
+      var nRay = 6 + (cl - 3) * 2;
+      var rayIn = pr * 1.7, rayOut = pr * (2.45 + heat * 0.9 + kick * 0.55);
+      for (var ri = 0; ri < nRay; ri++) {
+        var ra = t * 0.9 + ri * (TAU2 / nRay);
+        ctx.strokeStyle = css(ri % 2 ? cfg.accent : cfg.hi, (0.18 + heat * 0.34) * (0.55 + 0.45 * Math.sin(t * 6 + ri * 1.7)));
+        ctx.lineWidth = 1.2 + heat * 1.6;
+        ctx.beginPath();
+        ctx.moveTo(px + Math.cos(ra) * rayIn, py + Math.sin(ra) * rayIn);
+        ctx.lineTo(px + Math.cos(ra) * rayOut, py + Math.sin(ra) * rayOut);
+        ctx.stroke();
+      }
+    }
+    // Lv4(14 连起)：外层刻度环（随旋转流动）
+    if (cl >= 4) {
+      var ringR = pr * (3.0 + heat * 0.5 + snare * 0.22);
+      ctx.strokeStyle = css(cfg.hi, 0.3 + heat * 0.26 + kick * 0.2);
+      ctx.lineWidth = 1.6;
+      var segs = 18;
+      for (var si = 0; si < segs; si++) {
+        var sa = si * (TAU2 / segs) + t * 1.1;
+        var sl = (si % 3 === 0 ? 0.2 : 0.09) * (1 + kick * 0.5);
+        ctx.beginPath(); ctx.arc(px, py, ringR, sa, sa + sl); ctx.stroke();
+      }
+    }
+    // Lv5(20 连起)：星冕 + 底鼓爆裂环
+    if (cl >= 5) {
+      var crownR = pr * (3.55 + 0.26 * Math.sin(t * 5) + kick * 0.65);
+      for (var ci = 0; ci < 8; ci++) {
+        var ca = t * 0.7 + ci * TAU2 / 8;
+        var cx2 = px + Math.cos(ca) * crownR, cy2 = py + Math.sin(ca) * crownR;
+        ctx.fillStyle = css(ci % 2 ? cfg.hi : cfg.accent, 0.5 + 0.36 * Math.sin(t * 8 + ci));
+        pathStar4(cx2, cy2, pr * (0.46 + heat * 0.14), pr * 0.1);
+        ctx.fill();
+      }
+      if (kick > 0.18) {
+        ctx.strokeStyle = css(cfg.hi, 0.16 + kick * 0.34);
+        ctx.lineWidth = 2 + kick * 2;
+        ctx.beginPath(); ctx.arc(px, py, pr * (2.4 + kick * 1.15), 0, TAU2); ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
   // 小球本体：三种风格各自的球体材质
   //  流光 → 琉璃珠：偏心渐变 + 旋转星云 + 月牙高光 + 轮廓亮边
   //  焰尾 → 熔核：下热上冷的炽热球 + 内部翻涌熔流 + 炽亮底边
@@ -5219,82 +5751,132 @@
     ctx.beginPath(); ctx.arc(px, py, pr + 2.6, 0, TAU2); ctx.fill();
 
     if (st === 0) {
-      // ===== 流光：琉璃珠 =====
-      var bg = ctx.createRadialGradient(px - pr * 0.34, py - pr * 0.38, pr * 0.08, px, py, pr * 1.08);
+      // ===== 流光：琉璃珠（内蕴三层流动星云 + 折光边 + 随拖动偏移的高光 + 呼吸内核） =====
+      var bg = ctx.createRadialGradient(px - pr * 0.34, py - pr * 0.38, pr * 0.06, px, py, pr * 1.08);
       bg.addColorStop(0, css(cfg.hi, 1));
-      bg.addColorStop(0.32, css(od ? cfg.hi : cfg.core, 1));
-      bg.addColorStop(0.72, css(cfg.glow, 1));
+      bg.addColorStop(0.28, css(od ? cfg.hi : cfg.core, 1));
+      bg.addColorStop(0.65, css(cfg.glow, 1));
+      bg.addColorStop(0.9, css(od ? cfg.glow : cfg.glow2, 0.96));
       bg.addColorStop(1, css(cfg.deep, 1));
       ctx.fillStyle = bg;
       ctx.beginPath(); ctx.arc(px, py, pr, 0, TAU2); ctx.fill();
-      // 内部旋转星云（裁进圆内）
+      // 内部星云（裁进圆内）：三层不同速度反向流动的流光弧 + 弧尾亮珠
       ctx.save();
       ctx.beginPath(); ctx.arc(px, py, pr - 0.6, 0, TAU2); ctx.clip();
-      var swA = time * (1.1 + (od ? 0.8 : 0));
-      for (var si = 0; si < 2; si++) {
-        ctx.strokeStyle = css(si ? cfg.trailB : cfg.hi, (si ? 0.24 : 0.28) + snare * 0.08);
-        ctx.lineWidth = pr * (si ? 0.2 : 0.12);
+      var swA = time * (1.35 + cb * 0.5 + (od ? 0.9 : 0)) + kick * 0.7;
+      for (var si = 0; si < 3; si++) {
+        var sdir = si % 2 ? -1 : 1;
+        var sr = pr * (0.68 - si * 0.16);
+        var span2 = 1.5 + si * 0.5 + kick * 0.45;
+        var sbase = swA * sdir * (1 + si * 0.35) + si * 2.1;
+        ctx.strokeStyle = css(si === 0 ? cfg.trailB : (si === 1 ? cfg.hi : cfg.sparkA), (0.26 + si * 0.04 + snare * 0.12 + (si === 1 ? kick * 0.2 : 0)));
+        ctx.lineWidth = pr * (0.16 - si * 0.035);
         ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.arc(px, py, pr * (0.5 - si * 0.14), swA * (si ? -1 : 1) + si * 2.2, swA * (si ? -1 : 1) + si * 2.2 + 2.2);
-        ctx.stroke();
+        ctx.beginPath(); ctx.arc(px, py, sr, sbase, sbase + span2); ctx.stroke();
+        // 弧尾亮珠
+        var ebx = px + Math.cos(sbase + span2) * sr, eby = py + Math.sin(sbase + span2) * sr;
+        ctx.fillStyle = css(cfg.hi, 0.7 + kick * 0.24);
+        ctx.beginPath(); ctx.arc(ebx, eby, pr * (0.1 - si * 0.02) + 0.6, 0, TAU2); ctx.fill();
       }
-      // 底部反光
-      ctx.fillStyle = css(cfg.trailB, 0.22);
-      ctx.beginPath(); ctx.ellipse(px + pr * 0.18, py + pr * 0.52, pr * 0.52, pr * 0.24, -0.3, 0, TAU2); ctx.fill();
+      // 底部折射反光 + 侧壁流彩
+      ctx.fillStyle = css(cfg.trailB, 0.24 + kick * 0.08);
+      ctx.beginPath(); ctx.ellipse(px + pr * 0.2, py + pr * 0.55, pr * (0.54 + 0.06 * Math.sin(time * 4)), pr * 0.22, -0.3, 0, TAU2); ctx.fill();
+      ctx.fillStyle = css(cfg.glow2, 0.16 + snare * 0.12);
+      ctx.beginPath(); ctx.ellipse(px - pr * 0.42, py + pr * 0.28, pr * 0.26, pr * 0.12, 0.5, 0, TAU2); ctx.fill();
       ctx.restore();
-      // 月牙高光 + 高光点
-      ctx.fillStyle = 'rgba(255,255,255,.82)';
-      ctx.beginPath(); ctx.ellipse(px - pr * 0.3, py - pr * 0.34, pr * 0.34, pr * 0.2, -0.62, 0, TAU2); ctx.fill();
+      // 月牙高光 + 高光点（随拖动方向轻微偏移，产生"跟着动"的折光感）
+      var hlx = clamp(-(player.vx || 0) / 900, -0.14, 0.14);
+      ctx.fillStyle = 'rgba(255,255,255,.84)';
+      ctx.beginPath(); ctx.ellipse(px + (hlx - 0.3) * pr, py - pr * 0.34, pr * 0.36, pr * 0.19, -0.62 + hlx * 1.4, 0, TAU2); ctx.fill();
       ctx.fillStyle = 'rgba(255,255,255,.96)';
-      ctx.beginPath(); ctx.arc(px - pr * 0.42, py - pr * 0.46, pr * 0.12, 0, TAU2); ctx.fill();
-      // 轮廓亮边（左上受光）+ 右下暗边
-      ctx.strokeStyle = css(cfg.hi, 0.72 + kick * 0.2);
-      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(px + (hlx - 0.42) * pr, py - pr * 0.47, pr * 0.12, 0, TAU2); ctx.fill();
+      // 轮廓亮边：左上受光月牙 + 右下彩色折光边 + 暗边
+      ctx.strokeStyle = css(cfg.hi, 0.68 + kick * 0.26);
+      ctx.lineWidth = 1.5 + kick * 0.4;
       ctx.beginPath(); ctx.arc(px, py, pr - 0.8, -Math.PI * 1.12, -Math.PI * 0.36); ctx.stroke();
-      ctx.strokeStyle = css(cfg.deep, 0.5);
+      ctx.strokeStyle = css(cfg.accent, 0.4 + kick * 0.3 + cb * 0.15);
+      ctx.lineWidth = 1.2;
+      var acb = Math.sin(time * 2.2) * 0.3;
+      ctx.beginPath(); ctx.arc(px, py, pr - 0.6, Math.PI * 0.1 + acb, Math.PI * 0.56 + acb); ctx.stroke();
+      ctx.strokeStyle = css(cfg.deep, 0.45);
       ctx.beginPath(); ctx.arc(px, py, pr - 0.8, Math.PI * 0.05, Math.PI * 0.62); ctx.stroke();
-      // 内核呼吸光点
-      var ip = 0.72 + 0.28 * Math.sin(time * 7 + kick * 3);
+      // 内核呼吸光点（随底鼓放大变亮）
+      var ip = 0.72 + 0.28 * Math.sin(time * 7 + kick * 3) + kick * 0.25;
       var isp = softSprite(od ? cfg.hi : cfg.core);
-      if (isp) { ctx.globalAlpha = 0.55 * ip; ctx.drawImage(isp, px - pr * 0.52, py - pr * 0.52, pr * 1.04, pr * 1.04); ctx.globalAlpha = 1; }
+      if (isp) {
+        var ir2 = pr * (0.52 + kick * 0.14);
+        ctx.globalAlpha = Math.min(0.9, 0.55 * ip);
+        ctx.drawImage(isp, px - ir2, py - ir2, ir2 * 2, ir2 * 2);
+        ctx.globalAlpha = 1;
+      }
     } else if (st === 1) {
-      // ===== 焰尾：熔核 =====
-      var bg2 = ctx.createRadialGradient(px, py + pr * 0.42, pr * 0.06, px, py, pr * 1.05);
+      // ===== 焰尾：熔核（球面全天候燃烧：翻涌熔流 + 表面火舌 + 炽亮轮廓） =====
+      var bg2 = ctx.createRadialGradient(px, py + pr * 0.38, pr * 0.06, px, py, pr * 1.05);
       bg2.addColorStop(0, css(cfg.hi, 1));
       bg2.addColorStop(0.28, css(cfg.core, 1));
-      bg2.addColorStop(0.62, css(cfg.glow, 0.98));
-      bg2.addColorStop(0.86, css(cfg.glow2, 0.96));
+      bg2.addColorStop(0.6, css(cfg.glow, 0.98));
+      bg2.addColorStop(0.85, css(cfg.glow2, 0.96));
       bg2.addColorStop(1, css(cfg.deep, 0.98));
       ctx.fillStyle = bg2;
       ctx.beginPath(); ctx.arc(px, py, pr, 0, TAU2); ctx.fill();
-      // 内部翻涌熔流（裁进圆内）
+      // 内部翻涌熔流 + 表面火舌（裁进圆内）
       ctx.save();
       ctx.beginPath(); ctx.arc(px, py, pr - 0.6, 0, TAU2); ctx.clip();
-      var fspA = softSprite(cfg.trailA), fspB = softSprite(cfg.glow2);
-      for (var fi = 0; fi < 3; fi++) {
-        var fa = time * (0.9 + fi * 0.3) + fi * 2.1;
-        var fx = px + Math.cos(fa) * pr * 0.42;
-        var fy = py + Math.sin(fa * 1.3) * pr * 0.38 + pr * 0.12;
-        var fr = pr * (0.5 + 0.08 * Math.sin(time * 5 + fi));
-        var fsp = fi % 2 ? fspA : fspB;
-        if (fsp) { ctx.globalAlpha = 0.42; ctx.drawImage(fsp, fx - fr, fy - fr, fr * 2, fr * 2); }
+      var fspA = softSprite(cfg.trailA), fspB = softSprite(cfg.glow2), fspH = softSprite(cfg.hi);
+      // 5 团熔流在球内绕不同轨道翻滚，覆盖整个球面
+      for (var fi = 0; fi < 5; fi++) {
+        var fa = time * (0.85 + fi * 0.22) * (fi % 2 ? -1 : 1) + fi * 1.26;
+        var fr0 = pr * (0.2 + fi * 0.1);
+        var fx = px + Math.cos(fa) * fr0;
+        var fy = py + Math.sin(fa * 1.25) * fr0 * 0.9;
+        var fr = pr * (0.46 + 0.07 * Math.sin(time * 5 + fi));
+        var fsp = fi % 3 === 0 ? fspH : (fi % 3 === 1 ? fspA : fspB);
+        if (fsp) { ctx.globalAlpha = 0.38; ctx.drawImage(fsp, fx - fr, fy - fr, fr * 2, fr * 2); }
+      }
+      ctx.globalAlpha = 1;
+      // 表面火舌：从球面各方向（全周 8 个角度）向球心方向舔入的火苗，贴边更亮，像整颗球在燃
+      for (var sfi = 0; sfi < 8; sfi++) {
+        var sfa = sfi / 8 * TAU2 + time * 0.5 + Math.sin(time * 1.8 + sfi) * 0.12;
+        var sfr = pr * 0.98;
+        var sfx = px + Math.cos(sfa) * sfr, sfy = py + Math.sin(sfa) * sfr;
+        // 火苗方向：朝球心并略向上卷
+        var sfang = Math.atan2(-Math.sin(sfa) * 0.5 - 0.7, -Math.cos(sfa) * 0.7) + Math.sin(time * 9 + sfi * 1.7) * 0.24;
+        var sflick = 0.7 + 0.3 * Math.sin(time * 11 + sfi * 2.2) + kick * 0.25;
+        var sflen = pr * (0.5 + 0.12 * (sfi % 2)) * sflick;
+        drawFlameAt(sfx, sfy, sfang, sflen, pr * 0.19, sfi % 2 ? cfg.trailA : cfg.glow, 0.3 + 0.16 * sflick);
+        if (sfi % 2 === 0) drawFlameAt(sfx, sfy, sfang, sflen * 0.6, pr * 0.11, cfg.hi, 0.28 + 0.16 * sflick);
+      }
+      // 球内上升火星：3 颗小亮点自下而上循环
+      for (var em2 = 0; em2 < 3; em2++) {
+        var eph = (time * (0.9 + em2 * 0.25) + em2 * 0.33) % 1;
+        var emx = px + (em2 - 1) * pr * 0.34 + Math.sin(time * 6 + em2 * 2) * pr * 0.12;
+        var emy = py + pr * 0.75 - eph * pr * 1.4;
+        ctx.globalAlpha = Math.sin(eph * Math.PI) * 0.7;
+        ctx.fillStyle = css(cfg.hi, 0.9);
+        ctx.beginPath(); ctx.arc(emx, emy, pr * 0.07 + 0.6, 0, TAU2); ctx.fill();
       }
       ctx.globalAlpha = 1;
       ctx.restore();
-      // 炽亮底边 + 上缘暗壳
+      // 炽亮底边 + 全周灼热亮边 + 上缘暗壳
       ctx.strokeStyle = css(cfg.hi, 0.66 + kick * 0.24 + snare * 0.1);
       ctx.lineWidth = 1.8;
       ctx.beginPath(); ctx.arc(px, py, pr - 0.9, Math.PI * 0.12, Math.PI * 0.88); ctx.stroke();
-      ctx.strokeStyle = css(cfg.deep, 0.55);
-      ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.arc(px, py, pr - 0.9, -Math.PI * 0.92, -Math.PI * 0.18); ctx.stroke();
+      // 两侧与上缘也有跳动的炽边（随角度起伏）
+      for (var rim = 0; rim < 3; rim++) {
+        var rb0 = -Math.PI * 0.9 + rim * 0.62 + Math.sin(time * 3 + rim) * 0.16;
+        ctx.strokeStyle = css(rim === 1 ? cfg.glow : cfg.trailA, 0.36 + 0.24 * Math.sin(time * 8 + rim * 2) + kick * 0.2);
+        ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.arc(px, py, pr - 0.9, rb0, rb0 + 0.52); ctx.stroke();
+      }
+      ctx.strokeStyle = css(cfg.deep, 0.45);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(px, py, pr - 0.9, -Math.PI * 0.95, -Math.PI * 0.4); ctx.stroke();
       // 热核亮点
       ctx.fillStyle = '#fffdf2';
-      ctx.globalAlpha = 0.72 + 0.28 * Math.sin(time * 11);
-      ctx.beginPath(); ctx.ellipse(px - pr * 0.25, py - pr * 0.2, pr * 0.3, pr * 0.16, -0.4, 0, TAU2); ctx.fill();
+      ctx.globalAlpha = 0.68 + 0.32 * Math.sin(time * 11);
+      ctx.beginPath(); ctx.ellipse(px - pr * 0.22, py - pr * 0.18, pr * 0.3, pr * 0.16, -0.4, 0, TAU2); ctx.fill();
       ctx.globalAlpha = 1;
-    } else {
+        } else {
       // ===== 星芒：切割宝石 =====
       ctx.fillStyle = css(od ? cfg.hi : cfg.core, 1);
       ctx.beginPath(); ctx.arc(px, py, pr, 0, TAU2); ctx.fill();
@@ -5406,17 +5988,8 @@
       ctx.restore();
     }
 
-    // 连击光环：主题强调色
-    if (combo >= 2) {
-      ctx.save();
-      if (cfg.ringStyle === 'dash' || cfg.ringStyle === 'orbit') { try { ctx.setLineDash([5, 4]); } catch (e) {} }
-      ctx.strokeStyle = css(cfg.accent, 0.2 + Math.min(combo, 10) * 0.055);
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(px, py, r0 + 10 + Math.min(combo, 12) * 0.8, time * 2.4, time * 2.4 + Math.PI * (0.45 + Math.min(combo, 10) * 0.09));
-      ctx.stroke();
-      ctx.restore();
-    }
+    // 连击专属特效：随连击等级逐级增强（替代原来的单条连击弧）
+    if (combo >= 2) drawComboAura(px, py, pr, cfg, st, od, kick, snare, cb);
     // 过载倒计时环
     if (od) {
       ctx.strokeStyle = css(cfg.hi, 0.9);
@@ -5709,6 +6282,30 @@
     },
     draw: function () { draw(0.016); },
     step: function (dt) { updateFx(dt); draw(dt || 0.016); },
+    tick: function (dt) { update(dt); draw(dt || 0.016); },
+    setCombo: function (c) {
+      combo = c | 0; comboTimer = 5; if (combo > maxCombo) maxCombo = combo;
+      energy = 80; updateComboUi();
+      return { combo: combo, mult: +comboMult().toFixed(2), level: comboLevel(), heat: +comboHeat().toFixed(2) };
+    },
+    spawnObs: function (x, y, w, h) {
+      obstacles.push({ x: x, y: y, w: w || 86, h: h || 38, hue: 1, passed: false, lit: 0, age: 1 });
+      return obstacles.length;
+    },
+    getState: function () { return { combo: combo, score: score, bonus: bonusScore, level: level, maxCombo: maxCombo, alive: player.alive, px: player.x, py: player.y, obs: obstacles.length, heat: +comboHeat().toFixed(2) }; },
+    rawSetup: function (px, py, list, c) {
+      state = 'playing'; player.alive = true; player.x = px; player.tx = px; player.y = py; player.vx = 0;
+      obstacles = [];
+      for (var i = 0; i < list.length; i++) {
+        var o = list[i];
+        obstacles.push({ x: o.x, y: o.y, w: o.w || 86, h: o.h || 38, hue: 1, passed: false, lit: 0, age: 1 });
+      }
+      combo = c || 0; comboTimer = 5; bonusScore = 0; score = 0; baseAcc = 0; spawnTimer = 99; overdriveTime = 0; diffTime = 0;
+      shake = 0; flash = 0; particles = []; nearFx = []; popups = []; impactFx = []; rings = []; orbRings = []; splashes = []; shards = [];
+      try { Music.sfx = function () {}; Music.setCombo = function () {}; Music.setLevel = function () {}; } catch (e) {}
+      updateComboUi();
+    },
+    stepSlow: function (dt) { update(dt); return { combo: combo, score: score, bonus: bonusScore, alive: player.alive }; },
     levelUp: function (n) { levelUp(n); draw(0.016); return { theme: themeKey, prev: themePrev, mix: themeMix }; },
     testEvents: function () {
       this.stage('lava', 5, 12.5, 0);
