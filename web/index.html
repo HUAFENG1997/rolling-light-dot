@@ -18,15 +18,15 @@
   .hud .label { font-size: 12px; color: #9aa0c8; letter-spacing: 1px; text-shadow: 0 1px 4px rgba(0,0,0,.65); }
   .hud .value { font-size: 30px; font-weight: 700; color: #e6e6ff; line-height: 1.1; font-variant-numeric: tabular-nums; }
   .hud .right { align-items: flex-end; }
-  .lv-chip { position: absolute; top: calc(var(--safe-t) + 20px); left: 50%; transform: translateX(-50%); z-index: 6; padding: 4px 14px; border-radius: 14px; background: rgba(10,10,26,.55); border: 1px solid rgba(255,209,102,.28); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); font-size: 13px; font-weight: 800; color: #ffd166; letter-spacing: 2px; pointer-events: none; white-space: nowrap; }
-  .combo-chip { position: absolute; top: calc(var(--safe-t) + 54px); left: 50%; transform: translateX(-50%) scale(.8); z-index: 6; padding: 3px 12px; border-radius: 13px; background: rgba(10,10,26,.55); border: 1px solid rgba(255,209,102,.45); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); font-size: 13px; font-weight: 800; color: #ffd166; letter-spacing: 1px; pointer-events: none; white-space: nowrap; opacity: 0; transition: opacity .18s, transform .18s, background .2s, border-color .2s, color .2s; }
+  .lv-chip { position: absolute; top: calc(var(--safe-t) + 20px); left: 50%; transform: translateX(-50%); z-index: 6; padding: 4px 14px; border-radius: 14px; background: rgba(10,10,26,.72); border: 1px solid rgba(255,209,102,.28); font-size: 13px; font-weight: 800; color: #ffd166; letter-spacing: 2px; pointer-events: none; white-space: nowrap; }
+  .combo-chip { position: absolute; top: calc(var(--safe-t) + 54px); left: 50%; transform: translateX(-50%) scale(.8); z-index: 6; padding: 3px 12px; border-radius: 13px; background: rgba(10,10,26,.72); border: 1px solid rgba(255,209,102,.45); font-size: 13px; font-weight: 800; color: #ffd166; letter-spacing: 1px; pointer-events: none; white-space: nowrap; opacity: 0; transition: opacity .18s, transform .18s, background .2s, border-color .2s, color .2s; }
   .combo-chip.on { opacity: 1; transform: translateX(-50%) scale(1); }
-  .combo-chip.hot { color: #ff8a5c; border-color: rgba(255,107,107,.75); background: rgba(34,12,18,.62); }
+  .combo-chip.hot { color: #ff8a5c; border-color: rgba(255,107,107,.75); background: rgba(34,12,18,.78); }
   .combo-chip .x { opacity: .7; margin-right: 2px; }
   .combo-chip .num { display: inline-block; font-size: 15px; }
   .combo-chip .num.pop { animation: cPop .22s ease-out; }
   @keyframes cPop { 0% { transform: scale(1.75); } 100% { transform: scale(1); } }
-  .level-banner { position: absolute; top: calc(var(--safe-t) + 116px); left: 16px; right: 16px; margin: 0 auto; max-width: calc(100% - 32px); text-align: center; z-index: 9; pointer-events: none; opacity: 0; padding: 8px 14px 9px; border-radius: 14px; background: linear-gradient(180deg, rgba(8,8,22,.74), rgba(8,8,22,.48)); border: 1px solid rgba(255,209,102,.2); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+  .level-banner { position: absolute; top: calc(var(--safe-t) + 116px); left: 16px; right: 16px; margin: 0 auto; max-width: calc(100% - 32px); text-align: center; z-index: 9; pointer-events: none; opacity: 0; padding: 8px 14px 9px; border-radius: 14px; background: linear-gradient(180deg, rgba(8,8,22,.84), rgba(8,8,22,.62)); border: 1px solid rgba(255,209,102,.2); }
   .level-banner .t { font-size: clamp(24px, 8vw, 38px); font-weight: 900; letter-spacing: clamp(1px, 1.2vw, 5px); line-height: 1.1; color: #fff; text-shadow: 0 2px 12px rgba(0,0,0,.85), 0 0 22px rgba(255,209,102,.8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .level-banner .s { margin-top: 4px; font-size: clamp(11px, 3.2vw, 13px); letter-spacing: clamp(1px, 1.4vw, 4px); color: #ffd166; text-shadow: 0 1px 8px rgba(0,0,0,.85); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .level-banner.show { animation: lvPop 1.2s cubic-bezier(.2,.8,.2,1) forwards; }
@@ -46,7 +46,7 @@
     0%, 100% { box-shadow: 0 0 0 0 rgba(255,209,102,.6), 0 8px 24px rgba(255,120,60,.45); }
     50% { box-shadow: 0 0 0 14px rgba(255,209,102,0), 0 8px 28px rgba(255,120,60,.65); }
   }
-  .pause-btn { position: absolute; top: calc(var(--safe-t) + 68px); right: calc(var(--safe-r) + 12px); z-index: 7; width: 44px; height: 44px; border-radius: 50%; border: 1px solid rgba(255,255,255,.18); background: rgba(10,10,26,.55); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); color: #c9cdf0; font-size: 11px; font-weight: 700; letter-spacing: 1px; display: none; align-items: center; justify-content: center; cursor: pointer; padding: 0; font-family: inherit; }
+  .pause-btn { position: absolute; top: calc(var(--safe-t) + 68px); right: calc(var(--safe-r) + 12px); z-index: 7; width: 44px; height: 44px; border-radius: 50%; border: 1px solid rgba(255,255,255,.18); background: rgba(10,10,26,.72); color: #c9cdf0; font-size: 11px; font-weight: 700; letter-spacing: 1px; display: none; align-items: center; justify-content: center; cursor: pointer; padding: 0; font-family: inherit; }
   .pause-btn.on { display: flex; }
   #stage.paused .boost-btn { opacity: 0; }
   @media (max-height: 640px) {
@@ -55,7 +55,7 @@
     .boost-btn.active { transform: scale(1); }
     .boost-btn .sub { font-size: 8px; }
   }
-  .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(8, 8, 22, 0.78); backdrop-filter: blur(4px); z-index: 10; opacity: 1; transition: opacity .25s; }
+  .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(8, 8, 22, 0.86); z-index: 10; opacity: 1; transition: opacity .25s; }
   .overlay.hide { opacity: 0; pointer-events: none; }
   .panel { width: 82%; max-width: 340px; padding: 36px 26px; background: #1f1f42; border: 1px solid #31316a; border-radius: 24px; display: flex; flex-direction: column; align-items: center; box-shadow: 0 20px 50px rgba(0,0,0,.45); }
   .panel h1 { font-size: 28px; color: #fff; margin-bottom: 18px; letter-spacing: 2px; }
@@ -989,8 +989,7 @@
       else if (mqRM.addListener) mqRM.addListener(onRmChange);
     }
   } catch (eRM) {}
-  // ---- 画质档位：high / medium / low。按设备能力初判，运行时掉帧再逐级降档 ----
-  // 可用 ?quality=low|medium|high|auto 强制指定（截图/测试用）
+  // ---- 画质档位：固定 high（不做运行时掉帧降分辨率/降特效；?quality=low|medium|high 仅供调试/截图对比） ----
   var qualityMode = 'auto';
   try {
     if (typeof location !== 'undefined' && location.search) {
@@ -1009,12 +1008,7 @@
   function detectQualityTier() {
     if (qualityMode === 'low') return 0;
     if (qualityMode === 'medium') return 1;
-    if (qualityMode === 'high') return 2;
-    var cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
-    var mem = (typeof navigator !== 'undefined' && navigator.deviceMemory) || 4;
-    if (cores <= 2 || mem <= 2) return 0;
-    if (cores <= 4 || mem <= 4) return 1;
-    return 2;
+    return 2; // 默认/auto 一律最高画质：不降分辨率、不关特效
   }
   qTier = detectQualityTier();
   var rawRatio = 1, perfAcc = 0, perfN = 0; // 掉帧自适应用
@@ -1395,7 +1389,7 @@
     var rect = stage.getBoundingClientRect();
     W = rect.width; H = rect.height;
     rawRatio = window.devicePixelRatio || 1;
-    // 清晰优先：dpr 上限按画质档位（high 2 / medium 1.6 / low 1.25），掉帧时 loop() 自动降档
+    // 清晰优先：dpr 上限按画质档位（high 2 / medium 1.6 / low 1.25），运行时不降档
     applyDpr(Math.min(rawRatio, maxDprForTier()));
     perfAcc = 0; perfN = 0;
     safeB = 0;
@@ -1768,19 +1762,7 @@
       var rawDt = now - last;
       var dt = Math.min(rawDt / 1000, 0.05);
       last = now;
-      // 掉帧自适应：每 45 帧一评，平均慢于 24ms 先降分辨率，再降画质档位（特效/粒子/后处理）
-      if (rawDt < 150) {
-        perfAcc += rawDt; perfN++;
-        if (perfN >= 45) {
-          var avgMs = perfAcc / perfN;
-          perfAcc = 0; perfN = 0;
-          if (avgMs > 24) {
-            var minD = qTier === 0 ? 1.0 : 1.1;
-            if (dpr > minD + 0.01) applyDpr(Math.max(minD, dpr - 0.35));
-            else if (qTier > 0 && qualityMode === 'auto') { qTier--; applyDpr(Math.min(dpr, rawRatio, maxDprForTier())); }
-          }
-        }
-      } else { perfAcc = 0; perfN = 0; }
+      // 掉帧自适应已移除：按要求不降低画质/分辨率，帧率由背景分层渲染与特效精简来保证
       Music.tick();
       update(dt);
       draw(dt);
@@ -2102,6 +2084,19 @@
   var tideSp = [0, 0, 0, 0], tideBeat = 0, aurSp = 0;
   var aurKickSm = 0, aurBassSm = 0;
   var bgCache = { key: '' };
+  // 背景整层渲染目标：按主画布设备像素的一半渲染（光栅像素量 1/4），每帧再放大贴到主画布；
+  // 背景都是柔光/渐变/波浪/星尘，放大后观感基本一致，但软件渲染环境下帧耗时直接砍掉一大半
+  var bgLayer = { cv: null, ctx: null, w: 0, h: 0 };
+  var BG_LAYER_SCALE = 0.5;
+  function ensureBgLayer(bw, bh) {
+    if (bgLayer.cv && bgLayer.w === bw && bgLayer.h === bh && bgLayer.ctx) return bgLayer.ctx;
+    var cv = mkOff(bw, bh);
+    if (!cv || !cv.getContext) return null;
+    var g = cv.getContext('2d');
+    if (!g) return null;
+    bgLayer.cv = cv; bgLayer.ctx = g; bgLayer.w = bw; bgLayer.h = bh;
+    return g;
+  }
   // 暗角位图缓存：把径向渐变预先画到离屏画布一次，之后每帧只 drawImage 贴图；建不起来就返回 null 走渐变兜底
   var vigBmp = null, vigBmpW = 0, vigBmpH = 0, vigBmpOk = true;
   function vigBitmap(w, h, pw, ph) {
@@ -2756,7 +2751,8 @@
     }
 
     // 渐变缓存：底色 / 音乐叠加层（军鼓闪、扫光、低频泛光）/ 空气光 / 暗角 只依赖调色板与画布尺寸，换色或换尺寸才重建
-    var gkey = css(pal.top, 1) + '|' + css(pal.bot, 1) + '|' + css(pal.star, 1) + '|' + css(pal.obsA, 1) + '|' + css(pal.obsB, 1) + '|' + Math.round(w) + ',' + Math.round(h);
+    var gCv0 = c.canvas;
+    var gkey = css(pal.top, 1) + '|' + css(pal.bot, 1) + '|' + css(pal.star, 1) + '|' + css(pal.obsA, 1) + '|' + css(pal.obsB, 1) + '|' + Math.round(w) + ',' + Math.round(h) + '|' + (gCv0 ? (gCv0.width + 'x' + gCv0.height) : '');
     if (bgc.key !== gkey) {
       bgc.key = gkey;
       bgc.skyBmp = null;
@@ -4325,44 +4321,59 @@
       ctx.fillStyle = css(col);
       roundRect(ox, oy, bw, bh, 10);
       ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,.18)';
-      roundRect(ox + 4, oy + 4, bw - 8, bh * 0.35, 6);
-      ctx.fill();
-      // 两端流光：开局低速不出现，速度越快越长越亮（左右两端各一缕向上飘的流光 + 端头亮点 + 侧边亮线）
-      var flowK = Math.pow(clamp((speed - 190) / 430, 0, 1), 1.2);
-      if (flowK > 0.03 && !ob.ended) {
-        var fBeat = Math.min(1.2, 0.85 + kickO * 0.3);
-        var fLen = (10 + 60 * flowK) * fBeat;
-        var fW = 1.6 + 2.8 * flowK;
+      // 两端流光：开局低速不出现，速度越快越明显 —— 左右两端各一道向上流动的流光（柔光柱 + 亮芯 + 循环上升的光珠 + 端边亮线 + 顶角亮点）
+      var flowK = Math.pow(clamp((speed - 170) / 380, 0, 1), 1.1);
+      if (flowK > 0.02 && !ob.ended) {
+        var fBeat = 0.86 + kickO * 0.28;
+        var fLen = (16 + 78 * flowK) * fBeat;
+        var fW = 2.4 + 4.4 * flowK;
+        var fspCol = streakSprite(col), fspStar = streakSprite(pal.star), fspGlow = softSprite(pal.star);
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         for (var fsd = 0; fsd < 2; fsd++) {
-          var fxx = fsd ? ox + bw - fW : ox;
-          var fsg = fsd ? 1 : -1;
-          // 竖向流光：贴着方块两端向上飘，越往上越淡；速度越快越长越亮，带一点摆动像在流动
-          var fspA = streakSprite(col), fspB = streakSprite(pal.star);
-          if (fspA) {
-            var fsw = Math.sin(time * 7.5 + fsd * 2.1 + ob.x * 0.013) * (1.2 + 2.6 * flowK);
-            var fa = Math.min(1, (0.3 + 0.7 * flowK) * fBeat);
+          var fsg = fsd ? -1 : 1;
+          var fcx = fsd ? ox + bw - fW * 0.5 : ox + fW * 0.5;   // 光柱中心：贴住左右端边
+          var sway = Math.sin(time * 6.2 + ob.x * 0.013 + fsd * 1.9) * (0.9 + 1.9 * flowK);
+          var fA = Math.min(1, (0.4 + 0.6 * flowK) * fBeat);
+          if (fspCol) {
             ctx.save();
-            ctx.translate(fxx + fW * 0.5, oy + 1);
-            ctx.rotate(fsw * 0.012 * fsg);
-            ctx.globalAlpha = fa * 0.62;
-            ctx.drawImage(fspA, -fW * 1.7, -fLen, fW * 3.4, fLen);
-            if (fspB) {
-              ctx.globalAlpha = fa * 0.9;
-              ctx.drawImage(fspB, -fW * 0.55, -fLen * 0.86, fW * 1.1, fLen * 0.86);
+            ctx.translate(fcx, oy + 2);
+            ctx.rotate(sway * 0.014);
+            ctx.globalAlpha = fA * 0.72;
+            ctx.drawImage(fspCol, -fW * 1.5, -fLen, fW * 3, fLen);
+            if (fspStar) {
+              ctx.globalAlpha = fA * 0.92;
+              ctx.drawImage(fspStar, -fW * 0.48, -fLen * 0.88, fW * 0.96, fLen * 0.88);
             }
             ctx.restore();
           }
-          // 侧边亮线：沿方块两端竖边随节奏明灭
-          ctx.fillStyle = css(pal.star, Math.min(1, (0.2 + 0.45 * flowK) * fBeat * (0.72 + 0.28 * Math.sin(time * 8.2 + fsd * 2.4))));
-          ctx.fillRect(fsd ? ox + bw - 1.5 : ox, oy + 3, 1.5, bh - 6);
-          // 端头亮点：贴着顶角随底鼓呼吸
-          ctx.fillStyle = css(pal.star, Math.min(1, (0.35 + 0.5 * flowK) * (0.65 + 0.35 * Math.sin(time * 6.2 + fsd * 2.3))));
-          ctx.beginPath();
-          ctx.arc(fsd ? ox + bw - fW * 0.5 : ox + fW * 0.5, oy + 1.2, 1.5 + flowK * 1.9, 0, Math.PI * 2);
-          ctx.fill();
+          // 循环上升的光珠：沿光柱向上滚，越往上越淡
+          if (fspGlow) {
+            for (var fb = 0; fb < 2; fb++) {
+              var fph = (time * (1.15 + 0.55 * flowK) + fb * 0.5 + fsd * 0.27 + ob.x * 0.004) % 1;
+              var fby = oy + 2 - fph * fLen * 0.9;
+              var fbx = fcx + sway * fph * 1.4;
+              var fbr = (2.4 + 3.6 * flowK) * (0.7 + 0.3 * Math.sin(fph * Math.PI));
+              var fba = fA * Math.sin(fph * Math.PI) * 0.95;
+              ctx.globalAlpha = fba;
+              ctx.drawImage(fspGlow, fbx - fbr * 2.2, fby - fbr * 2.2, fbr * 4.4, fbr * 4.4);
+            }
+          }
+          // 端边亮线：贴竖边，随节奏明灭（外层柔晕 + 内层亮线）
+          var rimA = Math.min(1, (0.3 + 0.5 * flowK) * fBeat * (0.72 + 0.28 * Math.sin(time * 7.2 + fsd * 2.4)));
+          var rimX = fsd ? ox + bw - 3.2 : ox;
+          ctx.globalAlpha = rimA * 0.5;
+          ctx.fillStyle = css(col);
+          ctx.fillRect(rimX - 1.4, oy + 2, 4.6, bh - 4);
+          ctx.globalAlpha = rimA;
+          ctx.fillStyle = css(pal.star);
+          ctx.fillRect(rimX, oy + 2, 1.8, bh - 4);
+          // 顶角亮点：光柱根部的小亮点，随底鼓呼吸
+          if (fspGlow) {
+            ctx.globalAlpha = Math.min(1, (0.5 + 0.4 * flowK) * (0.7 + 0.3 * Math.sin(time * 6.6 + fsd * 2.2)));
+            var fdr = 5 + flowK * 6;
+            ctx.drawImage(fspGlow, fcx - fdr, oy + 1 - fdr, fdr * 2, fdr * 2);
+          }
         }
         ctx.restore();
       }
@@ -5017,41 +5028,57 @@
     // 跟随当前播放拍点的呼吸强度（0~1）：背景元素随鼓点一亮一暗
     var beatP = state === 'playing' ? Music.pulse() : 0;
     var viz = state === 'playing' ? Music.viz() : null;
+    // 背景整层画进低分辨率离屏图层，再一次放大贴到主画布（前景方块/光球/拖尾仍按主画布全分辨率绘制，保持锐利）
+    var bgBw = Math.max(2, Math.round(W * dpr * BG_LAYER_SCALE));
+    var bgBh = Math.max(2, Math.round(H * dpr * BG_LAYER_SCALE));
+    var bgCtx = ensureBgLayer(bgBw, bgBh);
+    if (bgCtx) bgCtx.setTransform(bgBw / W, 0, 0, bgBh / H, 0, 0);
+    var bdCtx = bgCtx || ctx;
     // 主题切换短过渡：旧主题完整保留 → 新主题平滑淡入 + 一道柔光扫过（不硬切）
     if (themeMix < 1 && themePrev && palPrev) {
       var tm = themeMix;
       var easeM = tm * tm * (3 - 2 * tm);
-      drawBackdrop(ctx, W, H, themePrev, palPrev, time, beatP, dt, viz, bgCachePrev);
-      ctx.save();
-      ctx.globalAlpha = easeM;
-      drawBackdrop(ctx, W, H, themeKey, pal, time, beatP, dt, viz, bgCache);
-      ctx.restore();
+      drawBackdrop(bdCtx, W, H, themePrev, palPrev, time, beatP, dt, viz, bgCachePrev);
+      bdCtx.save();
+      bdCtx.globalAlpha = easeM;
+      drawBackdrop(bdCtx, W, H, themeKey, pal, time, beatP, dt, viz, bgCache);
+      bdCtx.restore();
       if (!reduceMotion) {
         var sweepA = Math.sin(Math.PI * tm);
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
+        bdCtx.save();
+        bdCtx.globalCompositeOperation = 'lighter';
         var sweepY = H * (1 - easeM);
-        var tg = ctx.createLinearGradient(0, sweepY - H * 0.18, 0, sweepY + H * 0.18);
+        var tg = bdCtx.createLinearGradient(0, sweepY - H * 0.18, 0, sweepY + H * 0.18);
         tg.addColorStop(0, css(pal.star, 0));
         tg.addColorStop(0.5, css(pal.star, 0.14 * sweepA));
         tg.addColorStop(1, css(pal.star, 0));
-        ctx.fillStyle = tg;
-        ctx.fillRect(0, sweepY - H * 0.18, W, H * 0.36);
-        ctx.restore();
+        bdCtx.fillStyle = tg;
+        bdCtx.fillRect(0, sweepY - H * 0.18, W, H * 0.36);
+        bdCtx.restore();
       }
     } else {
-      drawBackdrop(ctx, W, H, themeKey, pal, time, beatP, dt, viz);
+      drawBackdrop(bdCtx, W, H, themeKey, pal, time, beatP, dt, viz);
+    }
+    if (bdCtx !== ctx) {
+      ctx.save();
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.drawImage(bgLayer.cv, 0, 0, W, H);
+      ctx.restore();
     }
 
     // 过载：全屏金色光晕
     if (od) {
       var opulse = 0.5 + 0.5 * Math.sin(time * 12);
-      var og = ctx.createRadialGradient(player.x, player.y, 0, player.x, player.y, W * 0.9);
-      og.addColorStop(0, 'rgba(255,200,80,' + (0.16 + opulse * 0.08) + ')');
-      og.addColorStop(0.55, 'rgba(255,140,60,0.06)');
-      og.addColorStop(1, 'rgba(255,140,60,0)');
-      ctx.fillStyle = og;
-      ctx.fillRect(-20, -20, W + 40, H + 40);
+      var osp = softSprite([255, 180, 80]);
+      if (osp) {
+        var orr = W * 0.9;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.5 + opulse * 0.26;
+        ctx.drawImage(osp, player.x - orr, player.y - orr, orr * 2, orr * 2);
+        ctx.restore();
+      }
     }
 
     // 速度线（LV2 起，强度跟实际速度走）
