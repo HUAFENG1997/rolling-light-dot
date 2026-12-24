@@ -28,6 +28,9 @@
   .combo-chip .x { opacity: .7; margin-right: 2px; }
   .combo-chip .num { display: inline-block; font-size: 15px; }
   .combo-chip .num.pop { animation: cPop .22s ease-out; }
+  .rush-chip { position: absolute; top: calc(var(--safe-t) + 84px); left: 50%; transform: translateX(-50%) scale(.88); z-index: 6; padding: 2px 13px 2px 15px; font-size: 11px; font-weight: 900; letter-spacing: 2px; color: #04121a; background: linear-gradient(90deg, #43f3ff, #9d8cff 55%, #ff5ce1); border: 1px solid rgba(255,255,255,.5); clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%); opacity: 0; pointer-events: none; white-space: nowrap; transition: opacity .25s, transform .25s; box-shadow: 0 0 16px rgba(67,243,255,.55); }
+  .rush-chip.on { opacity: 1; transform: translateX(-50%) scale(1); }
+  .rush-chip b { color: #fff; text-shadow: 0 0 8px rgba(255,255,255,.85); }
   @keyframes cPop { 0% { transform: scale(1.75); } 100% { transform: scale(1); } }
   .level-banner { position: absolute; top: calc(var(--safe-t) + 116px); left: 16px; right: 16px; margin: 0 auto; max-width: calc(100% - 32px); text-align: center; z-index: 9; pointer-events: none; opacity: 0; padding: 8px 14px 9px; border-radius: 14px; background: linear-gradient(180deg, rgba(8,8,22,.84), rgba(8,8,22,.62)); border: 1px solid rgba(255,209,102,.2); }
   .level-banner .t { font-size: clamp(24px, 8vw, 38px); font-weight: 900; letter-spacing: clamp(1px, 1.2vw, 5px); line-height: 1.1; color: #fff; text-shadow: 0 2px 12px rgba(0,0,0,.85), 0 0 22px rgba(255,209,102,.8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -91,6 +94,7 @@
   </div>
   <div class="lv-chip" id="lvChip">LV 1</div>
   <div class="combo-chip" id="comboChip"><span class="x">连击</span><span class="num" id="comboNum">×2</span></div>
+  <div class="rush-chip" id="rushChip">RUSH <b>×1.00</b></div>
   <button class="pause-btn" id="pauseBtn" type="button" aria-label="暂停">暂停</button>
   <div class="boost-btn" id="boostBtn"><span>过载</span><span class="sub" id="boostSub">点击爆发</span></div>
   <div class="level-banner" id="levelBanner"><div class="t" id="lvText">LEVEL 2</div><div class="s" id="lvSub">节奏加快</div></div>
@@ -101,6 +105,7 @@
       <p>贴着方块擦身而过能攒连击，<br>连击越高分数越多、音乐越燃。</p>
       <button class="btn" id="startBtn">开始</button>
       <div class="orb-pick" id="orbPick"></div>
+      <div class="orb-pick" id="rushPick"></div>
       <div class="tip">建议戴耳机或开声音<br>撑得越久，落得越快</div>
     </div>
   </div>
@@ -119,9 +124,30 @@
   }
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
   // 离屏画布：优先用浏览器 canvas，退化到小程序离屏画布
+  var __mkOffN = 0; // 离屏画布创建计数（调试/压力测试用）
+  function colKey(col) { return (Math.round(col[0] / 20) * 20) + ',' + (Math.round(col[1] / 20) * 20) + ',' + (Math.round(col[2] / 20) * 20); }
+  // 精灵缓存满时复用最旧画布重绘：高连击连续换主题、球体配色持续插值时也不会不断新建离屏画布
+  function spriteReuse(cache, cap) {
+    var keys = Object.keys(cache);
+    if (keys.length < cap) return null;
+    var k0 = keys[0], cv = cache[k0];
+    delete cache[k0];
+    return cv;
+  }
+  function spriteCtx(cv, w, h) {
+    var g = cv.getContext('2d');
+    if (!g) return null;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+    g.clearRect(0, 0, cv.width || w, cv.height || h);
+    return g;
+  }
+  function qKey3(col, step) { return (Math.round(col[0] / step) * step) + ',' + (Math.round(col[1] / step) * step) + ',' + (Math.round(col[2] / step) * step); }
   function mkOff(w, h) {
     try {
       w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h));
+      __mkOffN++;
       if (typeof document !== 'undefined' && document.createElement) {
         var cv = document.createElement('canvas'); cv.width = w; cv.height = h; return cv;
       }
@@ -431,6 +457,15 @@
     step: 0,
     nextTime: 0,
     muted: false,
+    // ---- 平滑衔接状态：阶段等级(want→stage 逐小节推进)、BPM 滑行、当前步长、高连击加速 ----
+    stageLevel: 1,
+    wantLevel: 1,
+    bpmCur: 96,
+    stepDur: 0.15,
+    rush: 0,
+    _swBar: 0,
+    _quiet: false,
+    _lv: 1,
 
     mtof: function (m) { return 440 * Math.pow(2, (m - 69) / 12); },
     // ---- 视觉音频信号：记录最近发出的击打事件，按音频时钟衰减成包络（给背景/画面卡点用） ----
@@ -448,9 +483,7 @@
       if (!this.playing || !this.ctx) return o;
       try {
         var now = this.ctx.currentTime;
-        var bpm = this.bpm * (this.overdrive ? 1.05 : 1);
-        var spb = 60 / bpm / 4;
-        var cur = this.step - (this.nextTime - now) / spb;
+        var cur = this.step - (this.nextTime - now) / (this.stepDur || 0.14);
         o.step = Math.floor(cur);
         o.bar = Math.floor(cur / 16);
         o.phase = cur - Math.floor(cur);
@@ -534,13 +567,42 @@
       return themeIndexFor(lv) - 1;
     },
 
+    // 当前实际 BPM：目标速度经过滑行 + 过载微加速 + 高连击加速微提速
+    effBpm: function () {
+      var b = this.bpmCur || this.bpm || 100;
+      return Math.max(50, b * (this.overdrive ? 1.05 : 1) * (1 + 0.06 * (this.rush || 0)));
+    },
+    // 下一小节应切到的乐段：同一首歌内直接对齐到目标（变奏）；跨歌时只跳到下一首歌的起点，一次只换一首
+    _stepToward: function () {
+      var cur = this.stageLevel, want = this.wantLevel;
+      if (want > cur) {
+        var cs = songIdxFor(cur);
+        if (songIdxFor(want) === cs) return want;
+        var n = cur + 1;
+        while (n < want && songIdxFor(n) === cs) n++;
+        return Math.min(n, want);
+      }
+      if (want < cur) {
+        var cs2 = songIdxFor(cur);
+        if (songIdxFor(want) === cs2) return want;
+        var n2 = cur - 1;
+        while (n2 > want && songIdxFor(n2) === cs2) n2--;
+        return Math.max(n2, want);
+      }
+      return cur;
+    },
+    // 下一小节是否会换成另一首歌（只有跨歌才需要过门 + 桥接淡入）
+    _willSwitch: function () {
+      if (this.stageLevel === this.wantLevel) return false;
+      if (songIdxFor(this.stageLevel) === songIdxFor(this.wantLevel)) return false;
+      return songIdxFor(this._stepToward()) !== songIdxFor(this.stageLevel);
+    },
+
     // 视觉跟拍：返回 0~1 的"当前拍子强度"（每拍起头为 1，衰减到 0），让背景随鼓点呼吸
     pulse: function () {
       if (!this.playing || !this.ctx) return 0;
       try {
-        var bpm = this.bpm * (this.overdrive ? 1.05 : 1);
-        var spb = 60 / bpm / 4;
-        var cur = this.step - (this.nextTime - this.ctx.currentTime) / spb;
+        var cur = this.step - (this.nextTime - this.ctx.currentTime) / (this.stepDur || 0.14);
         var q = (((cur % 4) + 4) % 4) / 4;
         return Math.pow(1 - q, 2.2);
       } catch (e) { return 0; }
@@ -548,7 +610,14 @@
 
     setLevel: function (lv) {
       this.level = lv;
+      this.wantLevel = Math.max(1, lv | 0);
       this.bpm = this.bpmFor(lv);
+    },
+
+    // 高连击加速强度（0~1）：只做平滑提速与叠亮，不改变曲目结构
+    setRush: function (k) {
+      k = +k || 0;
+      this.rush = k > 1 ? 1 : (k > 0 ? k : 0);
     },
 
     // 连击热度：不改变等级，只让音乐在当前等级上实时变得更亮、更满
@@ -574,7 +643,15 @@
       this.combo = 0;
       this.overdrive = false;
       this.theme = 'star';
-      this.bpm = this.bpmFor(lv);
+      this.stageLevel = lv;
+      this.wantLevel = lv;
+      this.bpmCur = this.bpmFor(lv);
+      this.bpm = this.bpmCur;
+      this.rush = 0;
+      this._swBar = 0;
+      this._quiet = false;
+      this._lv = lv;
+      this.stepDur = (60 / this.effBpm()) / 4;
       this.step = 0;
       this._ev.length = 0;
       this.nextTime = this.ctx.currentTime + 0.08;
@@ -603,9 +680,14 @@
       var ahead = c.currentTime + 0.15;
       var guard = 0;
       while (this.nextTime < ahead && guard < 16) {
+        // BPM 平滑滑行到目标：切歌/升级/高连击加速都不会让速度硬跳
+        var tgtB = this.bpmFor(this.stageLevel || 1);
+        var db = tgtB - this.bpmCur;
+        var mx = 0.5;
+        this.bpmCur += db > mx ? mx : (db < -mx ? -mx : db);
+        this.stepDur = (60 / this.effBpm()) / 4;
         this.scheduleStep(this.step, this.nextTime);
-        var curBpm = this.bpm * (this.overdrive ? 1.05 : 1);
-        this.nextTime += (60 / curBpm) / 4;
+        this.nextTime += this.stepDur;
         this.step++;
         guard++;
       }
@@ -684,12 +766,61 @@
       this.tone(bus, 190, t, 0.09, 'triangle', vol * 0.6, { to: 120 });
     },
 
+    // 旧段最后一拍：军鼓滚奏 + 上扬过渡 + 低音鼓过门，把换段"接"起来
+    _fillStep: function (step, t, s) {
+      var bus = this.musicBus;
+      var k = (s - 12) / 3.999;
+      this.nz(bus, t, 0.06, 0.03 + 0.075 * k, 'bandpass', 900 + k * 3200, 1.4);
+      if (s % 2 === 1) this.snare(bus, t, 0.085 + 0.15 * k);
+      if (s === 12) {
+        var beat = (60 / this.effBpm()) * 4;
+        this.tone(bus, 174, t, beat * 0.92, 'sine', 0.05, { to: 700, cutoff: 2800, attack: 0.06 });
+        this.tone(bus, 261, t, beat * 0.92, 'triangle', 0.028, { to: 1046, cutoff: 3400, attack: 0.08 });
+      }
+      if (s === 15) this.tom(bus, t, 0.2, -1);
+    },
+    // 新段首拍：桥接铺底和弦 + 镲片，让新歌从和声里"长"出来，且首拍先让出旋律避免撞车
+    _bridgeStep: function (step, t) {
+      var bus = this.musicBus;
+      var lv = Math.max(1, this._lv || this.level);
+      var chords = chordsFor(lv), chb = chords[Math.floor(step / 16) % 4];
+      var beat = (60 / this.effBpm()) * 4;
+      for (var i = 0; i < chb.notes.length; i++) {
+        this.tone(bus, this.mtof(chb.notes[i] - 12), t, beat * 0.94, 'triangle', 0.032, { attack: 0.14, cutoff: 1700, q: 0.7 });
+      }
+      this.nz(bus, t, 0.36, 0.05, 'highpass', 4800, 0.7);
+    },
+    // 小节线换段：不同主题曲/乐段只在整小节边界切换，且一次最多跨一段
     scheduleStep: function (step, t) {
+      var s = ((step % 16) + 16) % 16;
+      if (s === 0) {
+        if (this._swBar > 0) this._swBar--;
+        if (this.stageLevel !== this.wantLevel) {
+          var cs = songIdxFor(this.stageLevel), ws = songIdxFor(this.wantLevel);
+          if (cs === ws) {
+            this.stageLevel = this.wantLevel; // 同一首歌内的变奏：小节线处直接对齐，无需整段过门
+          } else {
+            var nx = this._stepToward();
+            this.stageLevel = nx;
+            if (songIdxFor(nx) !== cs) this._swBar = 1; // 换歌首小节：过门 + 桥接 + 首拍让位旋律
+          }
+        }
+        this._lv = Math.max(1, this.stageLevel);
+      }
+      this._quiet = false;
+      if (this._swBar > 0 && s < 4) {
+        this._quiet = true;
+        if (s === 0) this._bridgeStep(step, t);
+      }
+      if (s >= 12 && this._willSwitch()) this._fillStep(step, t, s);
+      this._bodyStep(step, t);
+    },
+    _bodyStep: function (step, t) {
       var bus = this.musicBus;
       var od = this.overdrive;
-      var lv = Math.max(1, this.level);
-      var heat = Math.min(this.combo || 0, 12);
-      var tempo = this.bpm * (od ? 1.05 : 1);
+      var lv = Math.max(1, this._lv || this.level);
+      var heat = Math.min(16, (this.combo || 0) + Math.round((this.rush || 0) * 6));
+      var tempo = this.effBpm();
       var beat = (60 / tempo) * 4;
       var bar = Math.floor(step / 16) % 4;
       var s = step % 16;
@@ -744,7 +875,7 @@
         }
         // ---- 琶音（LV3 或连击 2 起） ----
         var idx0 = ARP_SEQ[step % 6];
-        if (L >= 3 || heat >= 2) {
+        if ((L >= 3 || heat >= 2) && !this._quiet) {
           var an0 = ch0.notes[idx0] + 12;
           this._mark('arp', t, 0.9);
           this.tone(bus, this.mtof(an0), t, 0.1, 'square', 0.042 + Math.max(0, L - 3) * 0.011 + heat * 0.004, {
@@ -752,7 +883,7 @@
           });
         }
         // ---- 连击闪光层（连击 5 起）：高八度亮音，像一路往上爬 ----
-        if (heat >= 5 && s % 2 === 0) {
+        if (heat >= 5 && s % 2 === 0 && !this._quiet) {
           var sn0 = ch0.notes[(idx0 + 2) % 4] + 24;
           this.tone(bus, this.mtof(sn0), t, 0.12, 'sine', 0.014 + heat * 0.002);
         }
@@ -806,7 +937,7 @@
         // ---- 琶音 ----
         var ap = cfg.arp;
         var arpIdx = ARP_SEQ[step % 6];
-        if (ap) {
+        if (ap && !this._quiet) {
           var adv = ap.div || 1;
           if (step % adv === 0) {
             arpIdx = ap.pat[Math.floor(step / adv) % ap.pat.length];
@@ -818,7 +949,7 @@
           }
         }
         // ---- 主旋律（柔和三角波，每首曲子固定两句轮换） ----
-        if (cfg.lead) {
+        if (cfg.lead && !this._quiet) {
           var ld = cfg.lead;
           var ph = LEAD_PHRASES[ld.phrases[Math.floor(step / 32) % ld.phrases.length] % LEAD_PHRASES.length];
           var ln = ph[step % 32];
@@ -830,7 +961,7 @@
           }
         }
         // ---- 每首曲子的特色钩子乐器 ----
-        if (cfg.hooks) {
+        if (cfg.hooks && !this._quiet) {
           for (var hi = 0; hi < cfg.hooks.length; hi++) {
             var hk = cfg.hooks[hi];
             if (hk.type === 'bell') {
@@ -888,7 +1019,7 @@
           }
         }
         // ---- 连击热度：高连击时叠一层极轻的高八度亮音，不改编曲 ----
-        if (heat >= 5 && s % 2 === 0) {
+        if (heat >= 5 && s % 2 === 0 && !this._quiet) {
           this.tone(bus, this.mtof(ch.notes[(arpIdx + 2) % 4] + 24), t, 0.12, 'sine', 0.012 + heat * 0.0018);
         }
         // ---- 过载：金色和声点缀（跟随当前和弦，不换音色、不炸耳） ----
@@ -971,6 +1102,7 @@
   var lvSub = document.getElementById('lvSub');
   var comboChip = document.getElementById('comboChip');
   var comboNum = document.getElementById('comboNum');
+  var rushChip = document.getElementById('rushChip');
   var boostBtn = document.getElementById('boostBtn');
   var boostSub = document.getElementById('boostSub');
   var pauseBtn = document.getElementById('pauseBtn');
@@ -1131,10 +1263,15 @@
     var keys = ['core', 'hi', 'deep', 'glow', 'glow2', 'trailA', 'trailB', 'sparkA', 'sparkB', 'ring', 'accent'];
     for (var i = 0; i < keys.length; i++) {
       var a = orbCfgCur[keys[i]], b = orbCfgTarget[keys[i]];
-      for (var j = 0; j < 3; j++) a[j] += (b[j] - a[j]) * k;
+      for (var j = 0; j < 3; j++) {
+        var d = b[j] - a[j];
+        a[j] = Math.abs(d) < 0.4 ? b[j] : a[j] + d * k;
+      }
     }
     orbCfgCur.halo += (orbCfgTarget.halo - orbCfgCur.halo) * k;
     orbCfgCur.trailW += (orbCfgTarget.trailW - orbCfgCur.trailW) * k;
+    if (Math.abs(orbCfgTarget.halo - orbCfgCur.halo) < 0.004) orbCfgCur.halo = orbCfgTarget.halo;
+    if (Math.abs(orbCfgTarget.trailW - orbCfgCur.trailW) < 0.004) orbCfgCur.trailW = orbCfgTarget.trailW;
     orbCfgCur.ringStyle = orbCfgTarget.ringStyle;
     orbCfgCur.shape = orbCfgTarget.shape;
     if (orbShapeMix < 1) orbShapeMix = Math.min(1, orbShapeMix + dt * 2.8);
@@ -1160,7 +1297,35 @@
   }
   function refreshOrbPicker() {
     var ps = document.querySelectorAll('.orb-pick');
-    for (var i = 0; i < ps.length; i++) ps[i].innerHTML = orbPickHtml();
+    for (var i = 0; i < ps.length; i++) if (ps[i].id !== 'rushPick') ps[i].innerHTML = orbPickHtml();
+  }
+  // ---- 独立「高连击加速模式」：默认开启，可在开始/结算面板关闭；不影响未触发时的原玩法 ----
+  var rushOn = true;
+  try { if (typeof localStorage !== 'undefined') rushOn = localStorage.getItem('rolling_light_rush') !== '0'; } catch (eRush) {}
+  var rushK = 0, rushActive = false, RUSH_COMBO = 12, rushUiOn = false, rushUiTxt = '';
+  function rushPickHtml() {
+    return '<span class="lbl">高连击加速</span>' +
+      '<button type="button" data-rush="1"' + (rushOn ? ' class="on"' : '') + '>开</button>' +
+      '<button type="button" data-rush="0"' + (rushOn ? '' : ' class="on"') + '>关</button>';
+  }
+  function refreshRushPicker() {
+    var ps = document.querySelectorAll('#rushPick');
+    for (var i = 0; i < ps.length; i++) ps[i].innerHTML = rushPickHtml();
+  }
+  function setRushMode(on) {
+    rushOn = !!on;
+    try { if (typeof localStorage !== 'undefined') localStorage.setItem('rolling_light_rush', rushOn ? '1' : '0'); } catch (eR) {}
+    refreshRushPicker();
+  }
+  function updateRushUi() {
+    if (rushK > 0.03) {
+      if (!rushUiOn) { rushUiOn = true; rushChip.classList.add('on'); }
+      var txt = 'RUSH ×' + (1 + 0.2 * rushK).toFixed(2);
+      if (txt !== rushUiTxt) { rushUiTxt = txt; rushChip.innerHTML = 'RUSH <b>×' + (1 + 0.2 * rushK).toFixed(2) + '</b>'; }
+    } else if (rushUiOn) {
+      rushUiOn = false; rushUiTxt = '';
+      rushChip.classList.remove('on');
+    }
   }
   var spawnTimer = 0;
   var speed = 0;
@@ -1172,10 +1337,15 @@
   var comboTimer = 0;
   var maxCombo = 0;
   var bonusScore = 0;
-  // 连击等级与分数倍率：连击越高，分数奖励按递增曲线放大
+  // 连击等级与分数倍率：前期低奖励，连击越高倍率按幂曲线陡增（高连击才是收益爆发点）
+  // 1~4 连：×1.0（基础每次 2/4/6/8 分）；10 连 ≈×(1+0.045·6^1.4)=×1.79；20 连 ≈×3.76；40 连 ≈×8.9
   function comboLevel() { var c = combo; return c >= 20 ? 5 : (c >= 14 ? 4 : (c >= 9 ? 3 : (c >= 5 ? 2 : (c >= 3 ? 1 : 0)))); }
-  function comboMult() { return 1 + Math.min(combo, 60) * 0.08; }
+  function comboMult() { return 1 + Math.pow(Math.max(0, Math.min(combo, 80) - 4), 1.4) * 0.045; }
   function comboHeat() { return clamp((combo - 2) / 16, 0, 1); }
+  function comboGain(c) {
+    var base = Math.round(2 * c * (1 + Math.pow(Math.max(0, Math.min(c, 80) - 4), 1.4) * 0.045));
+    return Math.max(1, Math.round(base * (1 + 0.35 * rushK)));
+  }
   var popups = [];
   var energy = 0;
   var overdriveTime = 0;
@@ -1216,6 +1386,8 @@
   var THEME_NAMES = { star: '星夜', neon: '霓虹', lava: '熔岩', aurora: '极光', crystal: '晶棱', tide: '潮汐', bloom: '花岚', sun: '炽日', orbit: '星环', abyss: '深渊' };
   function themeIndexFor(lv) { return ((Math.max(1, lv) - 1) % CYCLE_LEN) + 1; }
   function themeFor(lv) { return THEME_CYCLE[themeIndexFor(lv)].key; }
+  var SONG_ORD = ['star', 'neon', 'lava', 'aurora', 'crystal', 'tide', 'bloom', 'sun', 'orbit', 'abyss'];
+  function songIdxFor(lv) { var k = SONG_ORD.indexOf(themeFor(lv)); return k < 0 ? 0 : k; }
   var themeKey = 'star';
   // 每个场景内部处在第几段（1 星夜 / 2-3 霓虹 / 4-5 熔岩 / ... / 18-20 深渊）
   var STAGE_BY_IDX = [0, 0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 2];
@@ -1289,7 +1461,10 @@
     var keys = ['top', 'bot', 'obsA', 'obsB', 'star'];
     for (var i = 0; i < keys.length; i++) {
       var a = pal[keys[i]], b = palTarget[keys[i]];
-      for (var j = 0; j < 3; j++) a[j] += (b[j] - a[j]) * k;
+      for (var j = 0; j < 3; j++) {
+        var d = b[j] - a[j];
+        a[j] = Math.abs(d) < 0.4 ? b[j] : a[j] + d * k;
+      }
     }
   }
 
@@ -1298,20 +1473,20 @@
   var themeMix = 1;
   var themeMixDur = 0.95;
   var palPrev = null;
-  var bgCachePrev = { key: '' };
+  var bgCachePrev = { key: '', skyDirty: 0 };
   var gradeCache = { tintMap: {}, vignMap: {}, grainPat: null };
   var grainBmp = null;
   var glowMap = {}; // 主题主光晕烘焙位图缓存（按 主题/尺寸/色调，最多留 3 张）
   // 径向柔光精灵缓存：把 createRadialGradient 预烘成小位图，之后每帧只做一次缩放贴图（比逐像素算径向渐变便宜得多）
-  var softSprites = {}, softSpriteN = 0;
+  var softSprites = {};
   function softSprite(col) {
-    var key = String(col);
+    var key = colKey(col); // 量化颜色键：调色板过渡中的浮点抖动不再导致每帧重建精灵
     var sp = softSprites[key];
     if (sp) return sp;
     var sz = 96;
-    var scv = mkOff(sz, sz);
+    var scv = spriteReuse(softSprites, 28) || mkOff(sz, sz);
     if (!scv || !scv.getContext) return null;
-    var sg = scv.getContext('2d');
+    var sg = spriteCtx(scv, sz, sz);
     if (!sg) return null;
     var rg = sg.createRadialGradient(sz / 2, sz / 2, 0, sz / 2, sz / 2, sz / 2);
     rg.addColorStop(0, css(col, 1));
@@ -1319,20 +1494,19 @@
     rg.addColorStop(1, css(col, 0));
     sg.fillStyle = rg;
     sg.fillRect(0, 0, sz, sz);
-    if (softSpriteN >= 28) { softSprites = {}; softSpriteN = 0; }
-    softSprites[key] = scv; softSpriteN++;
+    softSprites[key] = scv;
     return scv;
   }
   // 竖向流光精灵：底部最亮、往上渐隐，两侧收细，一个方块两端各贴一条
-  var streakSprites = {}, streakN = 0;
+  var streakSprites = {};
   function streakSprite(col) {
-    var key = String(col);
+    var key = colKey(col);
     var sp = streakSprites[key];
     if (sp) return sp;
     var sw = 8, sh = 96;
-    var scv = mkOff(sw, sh);
+    var scv = spriteReuse(streakSprites, 16) || mkOff(sw, sh);
     if (!scv || !scv.getContext) return null;
-    var sg = scv.getContext('2d');
+    var sg = spriteCtx(scv, sw, sh);
     if (!sg) return null;
     var lg = sg.createLinearGradient(0, sh, 0, 0);
     lg.addColorStop(0, css(col, 1));
@@ -1349,8 +1523,7 @@
       sg.fillStyle = hg;
       sg.fillRect(0, 0, sw, sh);
     } catch (e) {}
-    if (streakN >= 16) { streakSprites = {}; streakN = 0; }
-    streakSprites[key] = scv; streakN++;
+    streakSprites[key] = scv;
     return scv;
   }
   function startThemeTransition(prevKey, prevPal) {
@@ -1433,14 +1606,17 @@
   function reset() {
     score = 0; elapsed = 0; spawnTimer = 0; speed = 150; shake = 0; flash = 0;
     level = 1; nearSoundTime = -1; themeKey = 'star';
-    combo = 0; comboTimer = 0; maxCombo = 0; bonusScore = 0; popups = [];
+    combo = 0; comboTimer = 0; maxCombo = 0; bonusScore = 0; popups = []; specPeak = [];
+    rushK = 0; rushActive = false; rushUiOn = false; rushUiTxt = '';
     energy = 0; overdriveTime = 0; diffTime = 0; baseAcc = 0; embers = []; emberAcc = 0;
     boostUiState = '';
     Music.setOverdrive(false);
+    Music.setRush(0);
     Music.setTheme('star');
+    if (rushChip) rushChip.classList.remove('on');
     obstacles = []; particles = []; rings = []; trail = [];
     sparks = []; splashes = []; orbRings = []; nearFx = []; shards = []; impactFx = [];
-    orbKickPrev = 0; orbKickCd = 0; orbEmitAcc = 0;
+    orbKickPrev = 0; orbKickCd = 0; orbEmitAcc = 0; orbShapeMix = 1;
     isNewBest = false;
     player.x = W / 2; player.tx = W / 2; player.alive = true;
     pal = clonePal(paletteFor(1));
@@ -1547,8 +1723,10 @@
       '<div class="tag">' + (isNewBest ? '新纪录！' : '最高 ' + best) + '</div>' +
       '<div class="lvline">到达 LEVEL ' + level + (maxCombo >= 2 ? ' · 最高连击 ×' + maxCombo : '') + '</div>' +
       '<button class="btn" id="startBtn">再来一次</button>' +
-      '<div class="orb-pick">' + orbPickHtml() + '</div>';
+      '<div class="orb-pick">' + orbPickHtml() + '</div>' +
+      '<div class="orb-pick" id="rushPick">' + rushPickHtml() + '</div>';
     overlay.classList.remove('hide');
+    refreshRushPicker();
     bindStart();
   }
 
@@ -1558,8 +1736,14 @@
   }
   bindStart();
   refreshOrbPicker();
+  refreshRushPicker();
   panel.addEventListener('click', function (e) {
     var t = e.target;
+    if (t && t.getAttribute && t.getAttribute('data-rush') != null) {
+      e.stopPropagation();
+      setRushMode(t.getAttribute('data-rush') === '1');
+      return;
+    }
     if (t && t.getAttribute && t.getAttribute('data-orb') != null) {
       e.stopPropagation();
       setOrbStyle(parseInt(t.getAttribute('data-orb'), 10));
@@ -1643,8 +1827,8 @@
     if (combo > maxCombo) maxCombo = combo;
     comboTimer = 3.8;
     var cl = comboLevel();
-    // 递增计分：连击本身越高 + 连击倍率放大（每 1 连击 +8% 奖励，上限 60 连击）
-    var gain = Math.round(5 * combo * comboMult());
+    // 递增计分：前期低、连击越高倍率越陡；高连击加速模式下再乘 RUSH 加成
+    var gain = comboGain(combo);
     bonusScore += gain;
     energy = Math.min(100, energy + 8 + Math.min(combo, 6) + cl * 2);
     Music.setCombo(combo);
@@ -1655,7 +1839,7 @@
     updateComboUi();
     popups.push({
       x: player.x, y: player.y - 26,
-      text: '+' + gain + (combo >= 3 ? '  ×' + comboMult().toFixed(1) : ''),
+      text: '+' + gain + (combo >= 5 ? '  ×' + comboMult().toFixed(1) : '') + (rushK > 0.4 ? ' RUSH' : ''),
       life: 0.7 + Math.min(cl, 4) * 0.04, max: 0.7, hot: combo >= 5
     });
     var n = 8 + Math.min(combo, 6) + cl * 2;
@@ -1803,6 +1987,16 @@
     // 主题切换过渡 / 球主题配色与拖尾形态平滑过渡
     advanceThemeTransition(dt);
     blendOrbCfg(dt);
+    // 特效池硬上限：高连击/长时间游玩时防止任何一类特效无限堆积（超出丢最旧的）
+    if (particles.length > 320) particles.splice(0, particles.length - 320);
+    if (shards.length > 160) shards.splice(0, shards.length - 160);
+    if (popups.length > 24) popups.splice(0, popups.length - 24);
+    if (nearFx.length > 90) nearFx.splice(0, nearFx.length - 90);
+    if (impactFx.length > 24) impactFx.splice(0, impactFx.length - 24);
+    if (splashes.length > 12) splashes.splice(0, splashes.length - 12);
+    if (orbRings.length > 8) orbRings.splice(0, orbRings.length - 8);
+    if (rings.length > 8) rings.splice(0, rings.length - 8);
+    if (sparks.length > 260) sparks.splice(0, sparks.length - 260);
     // 粒子
     for (var p = particles.length - 1; p >= 0; p--) {
       var pt = particles[p];
@@ -1998,11 +2192,19 @@
       }
     }
     if (!od) diffTime += dt;
-    baseAcc += dt * 10 * (od ? 2 : 1);
+    baseAcc += dt * (od ? 20 : 10);
     if (!od) energy = Math.min(100, energy + dt * (2.5 + Math.min(Math.max(level - 1, 0), 20) * 0.06));
-    // 速度：随时间涨到一定程度后，改由等级继续往上推（后期不会停滞）
-    speed = 150 + Math.min(diffTime * 7, 190) + Math.min(Math.max(level - 1, 0), 24) * 20;
-    if (speed > 720) speed = 720;
+    // ---- 独立高连击加速：连击达标后平滑升档，断裂后平滑回落；不达标时完全等同原玩法 ----
+    var rushTgt = (rushOn && combo >= RUSH_COMBO) ? 1 : 0;
+    rushActive = rushTgt > 0;
+    rushK += (rushTgt - rushK) * Math.min(1, dt * (rushTgt ? 1.15 : 3.0));
+    if (rushK < 0.002) rushK = 0; else if (rushK > 0.998) rushK = 1;
+    Music.setRush(rushK);
+    updateRushUi();
+    // 速度：随时间涨到一定程度后，改由等级继续往上推（后期不会停滞）；RUSH 时最多额外 +20%
+    var baseSpeed = 150 + Math.min(diffTime * 7, 190) + Math.min(Math.max(level - 1, 0), 24) * 20;
+    if (baseSpeed > 720) baseSpeed = 720;
+    speed = Math.min(840, baseSpeed * (1 + 0.2 * rushK));
 
     // 光点跟随（同时记下横向速度给尾迹特效用）
     var k = 1 - Math.exp(-dt * 14);
@@ -2031,6 +2233,7 @@
     // 生成（过载时放慢）
     spawnTimer -= dt * (od ? 0.35 : 1);
     var interval = Math.max(0.2, 0.8 - Math.min(diffTime, 30) * 0.012 - Math.min(Math.max(level - 1, 0), 20) * 0.018);
+    interval /= (1 + 0.1 * rushK); // 加速模式下生成稍密一点，但间距仍随速度同步拉开
     if (spawnTimer <= 0) {
       spawnTimer = interval * (0.82 + Math.random() * 0.36);
       var w = Math.min(110, W * 0.26) * (0.85 + Math.random() * 0.35);
@@ -2044,7 +2247,8 @@
     // 擦过容差：球心到方块边缘的间距只要在 球半径 + NEAR_TOL 内就算贴边擦过；
     // 整个交错期间记录最小间距，等方块越过球心后统一结算，快速拖动/贴边擦过也不会漏判
     var margin = 3;
-    var NEAR_TOL = 46;
+    // 擦过容差收紧：球心到方块边缘只留「球半径 + 15~19px」的贴身带（原 46~60px 过于宽松）
+    var NEAR_TOL = 15;
     for (var j = 0; j < obstacles.length; j++) {
       var o = obstacles[j];
       var cx = clamp(player.x, o.x - o.w / 2, o.x + o.w / 2);
@@ -2071,7 +2275,7 @@
           var gapX = Math.max(0, Math.abs(player.x - o.x) - o.w / 2);
           var gapY = Math.max(0, Math.abs(player.y - o.y) - o.h / 2);
           var gap = Math.sqrt(gapX * gapX + gapY * gapY);
-          var tolDyn = NEAR_TOL + Math.min(combo, 12) * 1.2;
+          var tolDyn = NEAR_TOL + Math.min(combo, 8) * 0.5;
           if (gap <= player.r + tolDyn) {
             if (o.nearGap == null || gap < o.nearGap) o.nearGap = gap;
             o.nearSeen = 1;
@@ -2129,7 +2333,7 @@
   var wvSh = [[], [], [], []];
   var tideSp = [0, 0, 0, 0], tideBeat = 0, aurSp = 0;
   var aurKickSm = 0, aurBassSm = 0;
-  var bgCache = { key: '' };
+  var bgCache = { key: '', skyDirty: 0 };
   var specPeak = []; // 赛博节奏块峰值保持
   // 背景整层渲染目标：按主画布设备像素的一半渲染（光栅像素量 1/4），每帧再放大贴到主画布；
   // 背景都是柔光/渐变/波浪/星尘，放大后观感基本一致，但软件渲染环境下帧耗时直接砍掉一大半
@@ -2137,6 +2341,7 @@
   var BG_LAYER_SCALE = 0.5;
   function ensureBgLayer(bw, bh) {
     if (bgLayer.cv && bgLayer.w === bw && bgLayer.h === bh && bgLayer.ctx) return bgLayer.ctx;
+    if (bgLayer.cv) { try { bgLayer.cv.width = 0; bgLayer.cv.height = 0; } catch (eRel) {} }
     var cv = mkOff(bw, bh);
     if (!cv || !cv.getContext) return null;
     var g = cv.getContext('2d');
@@ -2219,21 +2424,29 @@
       c.fill();
     }
     function skyBase() {
-      // 整屏渐变填充很贵：按调色板 + 尺寸缓存成整屏位图，每帧 1:1 贴上（尺寸/换色才重建）
-      if (!bgc.skyBmp) {
+      // 整屏渐变填充很贵：按调色板 + 尺寸烘焙成位图缓存；换色时复用同一张画布重绘（不再每帧新建离屏画布）
+      if (!bgc.skyBmp || bgc.skyDirty) {
         var sCv = c.canvas;
         var kpw = (sCv && sCv.width) ? sCv.width : Math.round(w * dpr);
         var kph = (sCv && sCv.height) ? sCv.height : Math.round(h * dpr);
-        var soc = mkOff(kpw, kph);
-        if (soc && soc.getContext) {
+        var soc = bgc.skyBmp || null;
+        if (!soc || soc.width !== kpw || soc.height !== kph) {
+          if (soc) { try { soc.width = 0; soc.height = 0; } catch (eS0) {} }
+          soc = mkOff(kpw, kph);
+          bgc.skyBmp = (soc && soc.getContext) ? soc : null;
+        }
+        if (bgc.skyBmp) {
           var sg2 = soc.getContext('2d');
           if (sg2) {
+            sg2.setTransform(1, 0, 0, 1, 0, 0);
+            sg2.globalAlpha = 1;
+            sg2.globalCompositeOperation = 'source-over';
             var slg = sg2.createLinearGradient(0, 0, 0, kph);
             slg.addColorStop(0, css(pal.top, 1));
             slg.addColorStop(1, css(pal.bot, 1));
             sg2.fillStyle = slg;
             sg2.fillRect(0, 0, kpw, kph);
-            bgc.skyBmp = soc;
+            bgc.skyDirty = 0;
           }
         }
       }
@@ -2667,13 +2880,24 @@
       var gCv = c.canvas;
       var gpw = (gCv && gCv.width) ? gCv.width : Math.round(w * dpr);
       var gph = (gCv && gCv.height) ? gCv.height : Math.round(h * dpr);
-      var gk = th + '|' + Math.round(fx2) + ',' + Math.round(fy2) + ',' + Math.round(fr) + '|' + gpw + ',' + gph + '|' + qTier + '|' + css(g.bloom, 1) + '|' + css(pal.star, 1);
+      // 颜色按 16 级量化进键：调色板过渡时的细微浮点变化不会反复触发整屏重绘
+      var gk = th + '|' + Math.round(fx2) + ',' + Math.round(fy2) + ',' + Math.round(fr) + '|' + gpw + ',' + gph + '|' + qTier + '|' + css(g.bloom, 1) + '|' + qKey3(pal.star, 16);
       var gbmp = glowMap[gk];
       if (!gbmp) {
-        var goc = mkOff(gpw, gph);
+        // 复用缓存里同尺寸的旧光晕画布（不新建离屏画布），避免内存与光栅资源持续累积
+        var goc = null, gkeys0 = Object.keys(glowMap);
+        for (var gr0 = gkeys0.length - 1; gr0 >= 0; gr0--) {
+          var gcand = glowMap[gkeys0[gr0]];
+          if (gcand && gcand.width === gpw && gcand.height === gph) { goc = gcand; delete glowMap[gkeys0[gr0]]; break; }
+        }
+        if (!goc) goc = mkOff(gpw, gph);
         if (goc && goc.getContext) {
           var gg = goc.getContext('2d');
           if (gg) {
+            gg.setTransform(1, 0, 0, 1, 0, 0);
+            gg.globalAlpha = 1;
+            gg.globalCompositeOperation = 'source-over';
+            gg.clearRect(0, 0, gpw, gph);
             gg.setTransform(gpw / w, 0, 0, gph / h, 0, 0);
             var bakeSoft = function (gx, gy, gr, col, a) {
               var rg = gg.createRadialGradient(gx, gy, 0, gx, gy, gr);
@@ -2686,7 +2910,13 @@
             bakeSoft(fx2, fy2, fr, g.bloom, 1);
             if (qTier >= 2) { gg.globalCompositeOperation = 'lighter'; bakeSoft(fx2, fy2, fr * 0.45, pal.star, 0.45); }
             var gkeys = Object.keys(glowMap);
-            if (gkeys.length >= 3) { for (var gi = 0; gi < gkeys.length - 2; gi++) delete glowMap[gkeys[gi]]; }
+            while (gkeys.length >= 2) {
+              var gk0 = gkeys.shift();
+              var oldG = glowMap[gk0];
+              delete glowMap[gk0];
+              if (oldG && oldG !== goc) { try { oldG.width = 0; oldG.height = 0; } catch (eG) {} }
+            }
+            for (var gk1 in glowMap) { if (glowMap[gk1] === goc) delete glowMap[gk1]; }
             glowMap[gk] = goc;
             gbmp = goc;
           }
@@ -2711,11 +2941,21 @@
       var key = th + '|' + Math.round(w) + ',' + Math.round(h) + '|' + Math.round(pw) + ',' + Math.round(ph) + '|' + qTier + '|' + grainOn;
       if (gradeCache.vignMap[key]) return gradeCache.vignMap[key];
       try {
-        var oc = null;
-        if (typeof wx !== 'undefined' && wx.createOffscreenCanvas) oc = wx.createOffscreenCanvas({ type: '2d', width: pw, height: ph });
-        else if (typeof document !== 'undefined' && document.createElement) { oc = document.createElement('canvas'); oc.width = pw; oc.height = ph; }
+        var oc = null, vkeys0 = Object.keys(gradeCache.vignMap);
+        for (var vk = 0; vk < vkeys0.length; vk++) {
+          var vcand = gradeCache.vignMap[vkeys0[vk]];
+          if (vcand && vcand.width === pw && vcand.height === ph) { oc = vcand; delete gradeCache.vignMap[vkeys0[vk]]; break; }
+        }
+        if (!oc) {
+          if (typeof wx !== 'undefined' && wx.createOffscreenCanvas) oc = wx.createOffscreenCanvas({ type: '2d', width: pw, height: ph });
+          else if (typeof document !== 'undefined' && document.createElement) { oc = document.createElement('canvas'); oc.width = pw; oc.height = ph; }
+        }
         if (!oc || !oc.getContext) return null;
         var g2 = oc.getContext('2d');
+        g2.setTransform(1, 0, 0, 1, 0, 0);
+        g2.globalAlpha = 1;
+        g2.globalCompositeOperation = 'source-over';
+        g2.clearRect(0, 0, pw, ph);
         g2.setTransform(pw / w, 0, 0, ph / h, 0, 0);
         var g = THEME_GRADE[th] || THEME_GRADE.star;
         // 颜色分级：顶部主题色调 + 底部主题暗色压角（低画质减弱一半）
@@ -2753,9 +2993,14 @@
             }
           } catch (eGr) {}
         }
-        // 只保留少量主题缓存，避免切歌/换尺寸后无限增长
+        // 只保留 3 张主题缓存，淘汰时主动把画布尺寸归零释放显存/内存（高分连续跨主题也不会越积越多）
         var vkeys = Object.keys(gradeCache.vignMap);
-        if (vkeys.length >= 6) { for (var vi = 0; vi < vkeys.length - 4; vi++) delete gradeCache.vignMap[vkeys[vi]]; }
+        while (vkeys.length >= 3) {
+          var vk0 = vkeys.shift();
+          var oldV = gradeCache.vignMap[vk0];
+          if (oldV && oldV !== oc) { try { oldV.width = 0; oldV.height = 0; } catch (eV) {} }
+          delete gradeCache.vignMap[vk0];
+        }
         gradeCache.vignMap[key] = oc;
         return oc;
       } catch (e) { return null; }
@@ -2799,10 +3044,10 @@
 
     // 渐变缓存：底色 / 音乐叠加层（军鼓闪、扫光、低频泛光）/ 空气光 / 暗角 只依赖调色板与画布尺寸，换色或换尺寸才重建
     var gCv0 = c.canvas;
-    var gkey = css(pal.top, 1) + '|' + css(pal.bot, 1) + '|' + css(pal.star, 1) + '|' + css(pal.obsA, 1) + '|' + css(pal.obsB, 1) + '|' + Math.round(w) + ',' + Math.round(h) + '|' + (gCv0 ? (gCv0.width + 'x' + gCv0.height) : '');
+    var gkey = qKey3(pal.top, 12) + '|' + qKey3(pal.bot, 12) + '|' + qKey3(pal.star, 12) + '|' + qKey3(pal.obsA, 12) + '|' + qKey3(pal.obsB, 12) + '|' + Math.round(w) + ',' + Math.round(h) + '|' + (gCv0 ? (gCv0.width + 'x' + gCv0.height) : '');
     if (bgc.key !== gkey) {
       bgc.key = gkey;
-      bgc.skyBmp = null;
+      bgc.skyDirty = 1; // 复用同张天空位图重绘，不再置空重建
       var gSky = c.createLinearGradient(0, 0, 0, h);
       gSky.addColorStop(0, css(pal.top, 1));
       gSky.addColorStop(1, css(pal.bot, 1));
@@ -2833,7 +3078,7 @@
 
     // ---- 全局音乐层：每个场景都叠这一层，负责"爽快"的卡点反馈 ----
     function musicOverlay() {
-      // 1) 底部赛博节奏块：暗色玻璃面板 + 分段 LED 霓虹柱 + 故障错位 + 峰值保持 + 扫描线
+      // 1) 底部赛博音谱：斜切霓虹柱 + 流动亮芯 + 悬浮峰值标尺 + 相位游标 + 故障重影
       if (vz) {
         var n = qTier === 0 ? 20 : 28;
         var lows = Math.min(1, k1 * 0.85 + bs * 0.6);
@@ -2841,102 +3086,137 @@
         var highs = Math.min(1, hk * 0.9 + bk * 0.4);
         var cw = w / n;
         var specBase = h - safeB - 4;
-        var specMax = Math.min(h * 0.18, 140);
-        var panelH = specMax + 20;
-        var stepS = 8.4;
-        var nSegMax = Math.max(1, Math.floor(specMax / stepS));
+        var specMax = Math.min(h * 0.125, 104);
+        var panelH = specMax + 24;
+        var topY = specBase - panelH;
+        var panelBot = specBase + 5;
         c.save();
-        // 暗色玻璃底板：压暗底部，让霓虹柱跳出来
-        c.fillStyle = 'rgba(4,4,16,0.58)';
-        c.fillRect(0, specBase - panelH, w, panelH + 8);
-        // 面板顶轨：双霓虹线 + 每列一个小刻度
-        c.fillStyle = css(pal.obsA, 0.5 + k1 * 0.3);
-        c.fillRect(0, specBase - panelH, w, 1.8);
-        c.fillStyle = css(pal.obsB, 0.3 + sk * 0.28);
-        c.fillRect(0, specBase - panelH + 3.4, w, 1);
-        for (var tki = 0; tki < n; tki++) {
-          var tkx = tki * cw + cw * 0.5;
-          c.fillStyle = css(tki % 4 === 0 ? pal.star : pal.obsA, 0.3 + hk * 0.3);
-          c.fillRect(tkx - 0.8, specBase - panelH + 6.5, 1.6, tki % 4 === 0 ? 5 : 3);
-        }
+        // 底板：上透下实的深色玻璃，让霓虹柱发光但不糊住操作区
+        var pg = c.createLinearGradient(0, topY, 0, panelBot);
+        pg.addColorStop(0, 'rgba(5,7,22,0)');
+        pg.addColorStop(0.28, 'rgba(5,7,22,0.58)');
+        pg.addColorStop(1, 'rgba(3,4,13,0.94)');
+        c.fillStyle = pg;
+        c.fillRect(0, topY, w, panelH + 5);
+        // 顶部斜切机甲框 + 随底鼓拉长的能量梁
+        c.strokeStyle = css(pal.obsA, 0.34 + k1 * 0.3);
+        c.lineWidth = 1.4;
+        c.beginPath();
+        c.moveTo(0, topY + 13); c.lineTo(13, topY); c.lineTo(w - 13, topY); c.lineTo(w, topY + 13);
+        c.stroke();
+        c.fillStyle = css(pal.star, 0.62 + k1 * 0.3);
+        c.fillRect(w * (0.5 - 0.1 - k1 * 0.06), topY, w * (0.2 + k1 * 0.12), 1.6);
+        c.fillStyle = css(pal.obsB, 0.55 + sk * 0.3);
+        c.fillRect(w * 0.06, topY - 4, w * 0.1, 1.2);
+        c.fillRect(w * 0.84, topY - 4, w * 0.1, 1.2);
+        // 面板竖向刻度网格（很淡，仪表盘氛围）
+        c.fillStyle = css(pal.star, 0.05 + ek * 0.03);
+        for (var gx = 1; gx < 8; gx++) c.fillRect(w * gx / 8, topY + 4, 1, panelH - 8);
+
+        // 竖向渐变：柱底实、柱顶透亮；撞色渐变用于点缀列
+        var gMain = c.createLinearGradient(0, specBase, 0, specBase - specMax);
+        gMain.addColorStop(0, css(pal.obsA, 0.95));
+        gMain.addColorStop(0.55, css(pal.obsA, 0.62));
+        gMain.addColorStop(1, css(pal.star, 0.86));
+        var gAlt = c.createLinearGradient(0, specBase, 0, specBase - specMax);
+        gAlt.addColorStop(0, css(pal.obsB, 0.95));
+        gAlt.addColorStop(0.55, css(pal.obsB, 0.62));
+        gAlt.addColorStop(1, css(pal.star, 0.86));
+
         c.globalCompositeOperation = 'lighter';
-        // 底部灯带（暗色面板内的一道光缝）
-        c.fillStyle = css(pal.obsA, 0.16 + ek * 0.12);
-        c.fillRect(0, specBase - 2, w, 3.5);
         var beatIdx = Math.floor(time * 9);
+        var glitchCol = (qTier > 0 && (sk > 0.18 || k1 > 0.58)) ? ((beatIdx * 5 + 3) % n) : -1;
+        var pkX = (vz.step >= 0 && vz.phase != null) ? (((vz.step % 16) + vz.phase) / 16) * w : -1;
         for (var i = 0; i < n; i++) {
           var p = Math.abs((i + 0.5) / n * 2 - 1);
           var wob = 0.5 + 0.5 * Math.sin(ft * 5.6 + i * 1.31 + i * i * 0.37);
-          var band = (1 - p) * (lows * 0.92 + mids * 0.42) + p * (highs * 0.86 + mids * 0.48);
-          // 底鼓冲击：从两侧向中间压入的脉冲
+          var rawBand = (1 - p) * (lows * 0.94 + mids * 0.42) + p * (highs * 0.88 + mids * 0.48);
+          // 待机微光 + 拍点脉冲：即使前奏只有铺底/轻踩镲，音谱也有呼吸和律动，不会趴在底边
+          var idle = 0.2 + 0.09 * Math.sin(ft * 2.2 + i * 0.71 + Math.floor(i / 3) * 1.3) + 0.05 * Math.sin(ft * 3.7 + i * 1.9);
+          var band = Math.max(0, Math.min(1.25, rawBand + Math.max(0, idle) + beat * 0.36));
           var kickBoost = Math.max(0, k1 - p * 0.45) * 0.42;
-          var hgt = (6 + (band * wob + band * 0.32 + ek * 0.22 + kickBoost * wob) * 52) * (0.78 + 0.34 * rnd(i * 3.7));
+          var hgt = (11 + (band * wob * 1.05 + band * 0.45 + ek * 0.3 + kickBoost * wob * 1.05) * 60) * (0.74 + 0.38 * rnd(i * 3.7));
           if (hgt > specMax) hgt = specMax;
-          // 峰值保持：上升到顶后缓慢回落
+          // 峰值保持：到顶后缓慢回落
           var pk = specPeak[i] || 0;
-          if (hgt >= pk) pk = hgt; else pk = Math.max(0, pk - (14 + 34 * ek + 22 * k1) * sdt);
+          if (hgt >= pk) pk = hgt; else pk = Math.max(0, pk - (16 + 36 * ek + 22 * k1) * sdt);
           specPeak[i] = pk;
-          var bw = Math.max(3, cw - 4.2);
+          var bw = Math.max(3, cw - 3.2);
           var bx = i * cw + (cw - bw) / 2;
-          // 故障错位：底鼓/军鼓拍点随机让一列横向抖动（赛博 glitch）
-          if (qTier > 0 && (sk > 0.2 || k1 > 0.6) && i === (beatIdx * 7 + Math.floor(time * 5)) % n) {
-            bx += (rnd(beatIdx * 3.1) - 0.5) * (3 + 4 * sk);
+          var isAlt = (i % 5 === 2) || (i % 9 === 4);
+          if (i === glitchCol) bx += (rnd(beatIdx * 3.1 + i) - 0.5) * (4 + 5 * Math.max(sk, k1));
+          var cut = Math.min(bw * 0.46, 3.6);
+          // 未点亮柱槽（仪表量程感）
+          c.fillStyle = 'rgba(150,180,255,0.055)';
+          c.fillRect(bx, specBase - specMax, bw, specMax);
+          // 柱体霓虹溢光：比柱身略宽一圈的同色辉光，暗底上更有"灯管发光"感
+          c.fillStyle = css(isAlt ? pal.obsB : pal.obsA, 0.085 + band * 0.11 + k1 * 0.04);
+          c.fillRect(bx - 2.4, specBase - hgt - 1.5, bw + 4.8, hgt + 1.5);
+          // 柱体：顶部斜切一角
+          c.fillStyle = isAlt ? gAlt : gMain;
+          c.beginPath();
+          c.moveTo(bx, specBase);
+          c.lineTo(bx, specBase - hgt + cut);
+          c.lineTo(bx + cut, specBase - hgt);
+          c.lineTo(bx + bw, specBase - hgt);
+          c.lineTo(bx + bw, specBase);
+          c.closePath();
+          c.fill();
+          // 流动亮芯：柱体中央一条白热丝，越高越亮
+          var coreH = Math.max(0, hgt - 3);
+          if (coreH > 1) {
+            c.fillStyle = css(pal.star, 0.34 + band * 0.34 + k1 * 0.16);
+            c.fillRect(bx + bw * 0.38, specBase - hgt + 1.5, Math.max(1.2, bw * 0.24), coreH);
           }
-          var colMain = i % 7 === 3 ? pal.obsB : pal.obsA;
-          var colAlt = i % 7 === 3 ? pal.star : pal.obsB;
-          // 列背光（宽半透明柱，模拟霓虹灯管溢光）
-          c.fillStyle = css(colMain, 0.07 + band * 0.16 + k1 * 0.05);
-          c.fillRect(bx - 1.6, specBase - hgt, bw + 3.2, hgt);
-          // LED 分段：每段亮块 + 间隙，中下段主题色、上段撞色、顶部亮白
-          var nSeg = Math.min(nSegMax, Math.max(1, Math.round(hgt / stepS)));
-          for (var sgi = 0; sgi < nSeg; sgi++) {
-            var sy0 = specBase - (sgi + 1) * stepS + 2.2;
-            var segT = (sgi + 0.5) / nSegMax;
-            var colSeg = segT > 0.8 ? pal.star : (segT > 0.5 ? colAlt : colMain);
-            var segA = Math.min(1, 0.4 + 0.34 * (1 - segT * 0.3) + band * 0.28 + k1 * 0.08);
-            c.fillStyle = css(colSeg, segA);
-            c.fillRect(bx, sy0, bw, 5.8);
-            // 段左侧高光像素条（灯珠感）：隔段点亮，减少填充次数同时保留霓虹灯管质感
-            if ((sgi & 1) === 0) {
-              c.fillStyle = css(pal.star, 0.24 + band * 0.28);
-              c.fillRect(bx, sy0, Math.max(1.2, bw * 0.22), 2.8);
-              c.fillStyle = css(colAlt, 0.26 + band * 0.24);
-              c.fillRect(bx + bw - Math.max(1.2, bw * 0.16), sy0, Math.max(1.2, bw * 0.16), 5.8);
-            }
+          // 顶部亮帽
+          c.fillStyle = css(pal.star, 0.86 + 0.14 * wob);
+          c.fillRect(bx + cut, specBase - hgt - 1.1, bw - cut, 2.1);
+          // 峰值标尺：双翼悬浮块 + 撞色缺口
+          if (pk > 3.4) {
+            var pky = specBase - pk - 3.6;
+            var segW = Math.max(2.2, bw * 0.32);
+            c.fillStyle = css(pal.star, 0.88);
+            c.fillRect(bx - 1.2, pky, segW + 1.2, 2);
+            c.fillRect(bx + bw - segW, pky, segW + 1.2, 2);
+            c.fillStyle = css(isAlt ? pal.obsA : pal.obsB, 0.95);
+            c.fillRect(bx + bw * 0.42, pky, Math.max(1.4, bw * 0.16), 2);
           }
-          // 柱顶亮帽 + 峰值悬浮块（带小缺口像电子标尺）
-          c.fillStyle = css(i % 5 === 0 ? pal.obsB : pal.star, 0.82 + band * 0.18);
-          c.fillRect(bx, specBase - hgt - 1.6, bw, 3.2);
-          if (pk > 4) {
-            c.fillStyle = css(pal.star, 0.72 + 0.24 * Math.sin(time * 12 + i));
-            c.fillRect(bx, specBase - pk - 4.4, bw * 0.56, 2.2);
-            c.fillRect(bx + bw * 0.68, specBase - pk - 4.4, bw * 0.32, 2.2);
+          // 故障重影：错位的撞色短条（随军鼓/底鼓）
+          if (i === glitchCol) {
+            c.fillStyle = css(pal.obsB, 0.45 + 0.4 * Math.max(sk, k1));
+            c.fillRect(bx - 3 - sk * 4, specBase - hgt * (0.55 + 0.2 * rnd(i)), bw, 2.4);
+            c.fillStyle = css(pal.star, 0.4 + 0.35 * sk);
+            c.fillRect(bx + 3 + sk * 3, specBase - hgt * (0.78 + 0.14 * rnd(i * 2.1)), bw, 2);
           }
-          // 底部脚标（每两列一个亮块）
-          if (i % 2 === 0) {
-            c.fillStyle = css(pal.obsB, 0.4 + hk * 0.35);
-            c.fillRect(bx, specBase - 1.6, bw, 3.2);
-          }
+          // 柱脚灯珠
+          c.fillStyle = css(i % 2 ? pal.obsB : pal.obsA, 0.5 + hk * 0.4);
+          c.fillRect(bx, specBase - 2, bw, 2.2);
         }
-        // 面板左右端霓虹括号（注意变量名不要与 drawBackdrop 的 bk=bell 重名，否则会被 var 提升成 undefined）
-        var brkL = 9 + k1 * 5, brA2 = 0.5 + k1 * 0.32 + ek * 0.1;
-        c.fillStyle = css(pal.obsB, brA2);
-        c.fillRect(5, specBase - panelH, 3, brkL);
-        c.fillRect(5, specBase - panelH, brkL, 3);
-        c.fillRect(w - 8, specBase - panelH, 3, brkL);
-        c.fillRect(w - 5 - brkL, specBase - panelH, brkL, 3);
-        c.fillStyle = css(pal.star, brA2 * 0.9);
-        c.fillRect(5 + brkL + 4, specBase - panelH, w * 0.16, 1.4);
-        c.fillRect(w - 5 - brkL - 4 - w * 0.16, specBase - panelH, w * 0.16, 1.4);
-        // 扫描线：从下往上循环扫过面板
-        var scanY = specBase - ((ft * 0.5) % 1) * panelH;
-        c.fillStyle = css(pal.star, 0.16 + ek * 0.14);
-        c.fillRect(0, scanY, w, 1.8);
+        // 基线双轨 + 相位游标（沿分析窗从左扫到右）
+        c.fillStyle = css(pal.obsA, 0.45 + k1 * 0.32);
+        c.fillRect(0, specBase, w, 1.4);
+        c.fillStyle = css(pal.star, 0.2 + ek * 0.2);
+        c.fillRect(0, specBase + 3.4, w, 0.8);
+        if (pkX >= 0) {
+          c.fillStyle = css(pal.star, 0.16 + 0.12 * k1);
+          c.fillRect(pkX - 0.8, topY + 4, 1.6, panelH - 6);
+          c.fillStyle = css(pal.star, 0.9);
+          c.beginPath(); c.moveTo(pkX, specBase - 4.6); c.lineTo(pkX + 4, specBase + 1); c.lineTo(pkX, specBase + 6.6); c.lineTo(pkX - 4, specBase + 1); c.closePath(); c.fill();
+          c.fillStyle = css(pal.obsB, 0.9);
+          c.beginPath(); c.arc(pkX, specBase + 1, 1.8, 0, TAU); c.fill();
+        }
+        // 面板底沿灯带
+        c.fillStyle = css(pal.obsB, 0.4 + sk * 0.3);
+        c.fillRect(w * 0.3, panelBot - 2.6, w * 0.4, 1.4);
+        // 扫描线：缓慢上扫过面板
+        var scanY = topY + ((ft * 0.42) % 1) * panelH;
+        c.fillStyle = css(pal.star, 0.1 + ek * 0.12);
+        c.fillRect(0, scanY, w, 1.4);
         // 军鼓故障闪条
         if (sk > 0.22) {
-          var gy = specBase - panelH * (0.2 + 0.62 * rnd(Math.floor(time * 16) * 3.3));
-          c.fillStyle = css(pal.obsB, (sk - 0.22) * 0.6);
-          c.fillRect(w * 0.04, gy, w * 0.92, 2.6);
+          var gy = topY + panelH * (0.16 + 0.66 * rnd(Math.floor(time * 16) * 3.3));
+          c.fillStyle = css(pal.obsB, (sk - 0.22) * 0.55);
+          c.fillRect(w * 0.03, gy, w * 0.94, 2.4);
         }
         c.restore();
       }
@@ -4828,15 +5108,15 @@
 
   // ===== 球体特效共用小工具 =====
   // 火焰舌精灵：底部最亮、向上渐隐收窄的水滴形柔光（颜色按缓存键烘焙）
-  var flameSprites = {}, flameSpriteN = 0;
+  var flameSprites = {};
   function flameSprite(col) {
-    var key = String(col);
+    var key = colKey(col);
     var sp = flameSprites[key];
     if (sp) return sp;
     var sw = 48, sh = 96;
-    var cv = mkOff(sw, sh);
+    var cv = spriteReuse(flameSprites, 24) || mkOff(sw, sh);
     if (!cv || !cv.getContext) return null;
-    var sg = cv.getContext('2d');
+    var sg = spriteCtx(cv, sw, sh);
     if (!sg) return null;
     // 水滴形火舌路径 + 底部居中的径向渐变（不用 setTransform / 合成模式，避免部分渲染管线里渐变错位成方块）
     var rg = sg.createRadialGradient(sw / 2, sh * 0.96, 0, sw / 2, sh * 0.7, sh * 0.78);
@@ -4853,8 +5133,7 @@
     sg.bezierCurveTo(sw * 0.06, sh * 0.62, sw * 0.34, sh * 0.34, sw / 2, 2);
     sg.closePath();
     sg.fill();
-    if (flameSpriteN >= 24) { flameSprites = {}; flameSpriteN = 0; }
-    flameSprites[key] = cv; flameSpriteN++;
+    flameSprites[key] = cv;
     return cv;
   }
   // 四角星芒路径（内凹弧边）
@@ -6319,7 +6598,17 @@
       draw(0.016);
       return { shards: shards.length, nearFx: nearFx.length, impactFx: impactFx.length };
     },
-    info: function () { return { theme: themeKey, prev: themePrev, mix: +themeMix.toFixed(2), shape: orbCfgCur.shape, level: level, tier: qTier, quality: qualityMode, dpr: dpr, reduceMotion: reduceMotion }; }
+    info: function () { return { theme: themeKey, prev: themePrev, mix: +themeMix.toFixed(2), shape: orbCfgCur.shape, level: level, tier: qTier, quality: qualityMode, dpr: dpr, reduceMotion: reduceMotion, allocs: __mkOffN, rush: +rushK.toFixed(2), rushOn: rushOn }; },
+    dims: function () { return { w: W, h: H }; },
+    pool: function () {
+      return { particles: particles.length, shards: shards.length, nearFx: nearFx.length, impactFx: impactFx.length, popups: popups.length, sparks: sparks.length, trail: trail.length, splashes: splashes.length, rings: rings.length,
+        glow: Object.keys(glowMap).length, vig: Object.keys(gradeCache.vignMap).length, soft: Object.keys(softSprites).length, streak: Object.keys(streakSprites).length, flame: Object.keys(flameSprites).length, allocs: __mkOffN };
+    },
+    music: function () { return { stage: Music.stageLevel, want: Music.wantLevel, bpmCur: +Music.bpmCur.toFixed(2), step: Music.step, sw: Music._swBar, playing: Music.playing, ctx: Music.ctx ? Music.ctx.state : 'none', rush: Music.rush, dur: +(Music.stepDur || 0).toFixed(4) }; },
+    musicBoot: function () { Music.start(1); return this.music(); },
+    musicTick: function () { Music.tick(); },
+    musicSet: function (n) { Music.setLevel(n); },
+    tickAll: function (dt) { Music.tick(); update(dt); draw(dt); }
   };
 
 })();
