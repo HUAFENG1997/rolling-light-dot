@@ -1139,6 +1139,10 @@
       if (mFx) mFx[1].split(',').forEach(function (k) { fxOff[k] = 1; });
     }
   } catch (eFx) {}
+  var debugMode = false;
+  try {
+    if (typeof location !== 'undefined' && /[?&]debug=1\b/.test(location.search)) debugMode = true;
+  } catch (eDbg) {}
   var qTier = 2; // 0 low / 1 medium / 2 high
   function detectQualityTier() {
     if (qualityMode === 'low') return 0;
@@ -1148,6 +1152,17 @@
   qTier = detectQualityTier();
   var rawRatio = 1, perfAcc = 0, perfN = 0; // 掉帧自适应用
   var state = 'ready';
+  var __vizMusicOrig = null;
+  function __vizStubMusic(name, fn) {
+    if (!__vizMusicOrig) __vizMusicOrig = {};
+    if (!(name in __vizMusicOrig)) __vizMusicOrig[name] = Music[name];
+    Music[name] = fn;
+  }
+  function __vizRestoreMusic() {
+    if (!__vizMusicOrig) return;
+    for (var k in __vizMusicOrig) Music[k] = __vizMusicOrig[k];
+    __vizMusicOrig = null;
+  }
   var score = 0, best = 0, isNewBest = false, level = 1;
   var rafId = 0;
   var time = 0, elapsed = 0, last = 0;
@@ -1243,12 +1258,19 @@
   }
   var orbCfgCur = buildOrbCfg('star', orbStyle);
   var orbCfgTarget = buildOrbCfg('star', orbStyle);
-  var orbShapePrev = orbCfgCur.shape, orbShapeMix = 1;
+  var orbShapePrev = orbCfgCur.shape, orbShapeTo = orbCfgCur.shape, orbShapeMix = 1, orbShapePending = null;
   function syncOrbTheme(theme) {
     var next = buildOrbCfg(theme, orbStyle);
-    if (next.shape !== orbCfgTarget.shape) {
-      orbShapePrev = orbCfgTarget.shape;
-      orbShapeMix = 0;
+    if (next.shape !== orbShapeTo) {
+      if (orbShapeMix < 1) {
+        // 上一次形态过渡尚未完成：等它结束后再切，避免旧形态跳变
+        orbShapePending = next.shape;
+      } else {
+        orbShapePrev = orbShapeTo;
+        orbShapeTo = next.shape;
+        orbShapeMix = 0;
+        orbShapePending = null;
+      }
     }
     orbCfgTarget = next;
   }
@@ -1256,7 +1278,9 @@
     orbCfgCur = buildOrbCfg(theme, orbStyle);
     orbCfgTarget = buildOrbCfg(theme, orbStyle);
     orbShapePrev = orbCfgCur.shape;
+    orbShapeTo = orbCfgCur.shape;
     orbShapeMix = 1;
+    orbShapePending = null;
   }
   function blendOrbCfg(dt) {
     var k = 1 - Math.exp(-dt * 3.2);
@@ -1273,8 +1297,14 @@
     if (Math.abs(orbCfgTarget.halo - orbCfgCur.halo) < 0.004) orbCfgCur.halo = orbCfgTarget.halo;
     if (Math.abs(orbCfgTarget.trailW - orbCfgCur.trailW) < 0.004) orbCfgCur.trailW = orbCfgTarget.trailW;
     orbCfgCur.ringStyle = orbCfgTarget.ringStyle;
-    orbCfgCur.shape = orbCfgTarget.shape;
+    orbCfgCur.shape = orbShapeTo;
     if (orbShapeMix < 1) orbShapeMix = Math.min(1, orbShapeMix + dt * 2.8);
+    if (orbShapeMix >= 1 && orbShapePending && orbShapePending !== orbShapeTo) {
+      orbShapePrev = orbShapeTo;
+      orbShapeTo = orbShapePending;
+      orbShapeMix = 0;
+      orbShapePending = null;
+    }
   }
   function setOrbStyle(i) {
     i = i | 0;
@@ -1604,6 +1634,8 @@
   }
 
   function reset() {
+    __vizRestoreMusic();
+    perfAcc = 0; perfN = 0;
     score = 0; elapsed = 0; spawnTimer = 0; speed = 150; shake = 0; flash = 0;
     level = 1; nearSoundTime = -1; themeKey = 'star';
     combo = 0; comboTimer = 0; maxCombo = 0; bonusScore = 0; popups = []; specPeak = [];
@@ -1616,7 +1648,7 @@
     if (rushChip) rushChip.classList.remove('on');
     obstacles = []; particles = []; rings = []; trail = [];
     sparks = []; splashes = []; orbRings = []; nearFx = []; shards = []; impactFx = [];
-    orbKickPrev = 0; orbKickCd = 0; orbEmitAcc = 0; orbShapeMix = 1;
+    orbKickPrev = 0; orbKickCd = 0; orbEmitAcc = 0; orbShapeMix = 1; orbShapePending = null;
     isNewBest = false;
     player.x = W / 2; player.tx = W / 2; player.alive = true;
     pal = clonePal(paletteFor(1));
@@ -2393,8 +2425,14 @@
     var ek = vz ? Math.min(1, Math.max(0, vz.energy || 0)) : beat * 0.3;
     var odo = (vz && vz.over) ? 1 : 0;
     var k1 = Math.min(1, kk);
-    __bgFlowT += sdt * (0.62 + ek * 1.25 + k1 * 0.28 + odo * 0.55);
-    var ft = __bgFlowT;
+    if (reduceMotion) {
+      // 减少动态：冻结背景动效主体（漂移/旋转/流动/摆动/光晕呼吸），只保留静态构图与调色
+      t = 0; beat = 0;
+      kk = 0; sk = 0; hk = 0; ak = 0; lk = 0; bk = 0; bs = 0; ek = 0; odo = 0; k1 = 0;
+    } else {
+      __bgFlowT += sdt * (0.62 + ek * 1.25 + k1 * 0.28 + odo * 0.55);
+    }
+    var ft = reduceMotion ? 0 : __bgFlowT;
     // 背景不再跟随小球横向位置做视差（原先小球左右摆动会带动整片背景平移，观感上像背景被小球拖着走）
     var par = 0;
 
@@ -3125,7 +3163,7 @@
 
         c.globalCompositeOperation = 'lighter';
         var beatIdx = Math.floor(time * 9);
-        var glitchCol = (qTier > 0 && (sk > 0.18 || k1 > 0.58)) ? ((beatIdx * 5 + 3) % n) : -1;
+        var glitchCol = (qTier > 0 && !reduceMotion && (sk > 0.18 || k1 > 0.58)) ? ((beatIdx * 5 + 3) % n) : -1;
         var pkX = (vz.step >= 0 && vz.phase != null) ? (((vz.step % 16) + vz.phase) / 16) * w : -1;
         for (var i = 0; i < n; i++) {
           var p = Math.abs((i + 0.5) / n * 2 - 1);
@@ -3251,7 +3289,7 @@
         c.restore();
       }
       // 4) 小节扫光：每小节一道斜向柔光从左扫到右
-      if (vz && vz.step >= 0) {
+      if (!reduceMotion && vz && vz.step >= 0) {
         var bp = (((vz.step % 16) + (vz.phase || 0)) / 16);
         var swW = w * 0.18;
         var sx = -swW + bp * (w + swW * 2);
@@ -4490,6 +4528,17 @@
 
   // ===================== 小球与格子特效 =====================
   function rndS(n) { var x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+  // 主题光环线型：在线型枚举间统一设置虚线样式
+  function setRingDash(style, comboRing) {
+    try { ctx.setLineDash([]); } catch (e0) {}
+    var d = null;
+    if (style === 'dash' || style === 'orbit') d = comboRing ? [5, 4] : [7, 5];
+    else if (style === 'facet') d = comboRing ? [3, 3] : [5, 3, 1, 3];
+    else if (style === 'wave') d = comboRing ? [9, 4, 2, 4] : [12, 4, 2, 4];
+    else if (style === 'petal') d = comboRing ? [2, 5] : [2, 6];
+    else if (style === 'void') d = comboRing ? [12, 6] : [16, 8];
+    if (d) { try { ctx.setLineDash(d); } catch (e1) {} }
+  }
 
   // 格子落到底边：角状碎片 + 底边冲击波 + 尘埃（强度随 LV 逐级增强）
   function onObstacleExit(ob) {
@@ -5268,7 +5317,7 @@
     var cb = Math.min(1, combo / 12);
     var tn = trail.length;
     var cfg = orbCfgCur;
-    var shp = cfg.shape;
+    var shp = orbShapeTo;
     var TAU2 = Math.PI * 2;
     var wid = cfg.trailW * (1.35 + cb * 0.4 + kick * 0.3 + (od ? 0.3 : 0));
     if (tn >= 2 && orbStyle === 0) {
@@ -6006,7 +6055,7 @@
 
     // ---- 风格专属背光（按主题形态与配色；切换主题时新旧形态交叉淡入） ----
     var cfg = orbCfgCur;
-    var shp = cfg.shape;
+    var shp = orbShapeTo;
     if (orbShapeMix < 1) {
       orbBack(cfg, orbShapePrev, 1 - orbShapeMix, px, py, pr, kick, snare, cb, od, st);
       orbBack(cfg, shp, orbShapeMix, px, py, pr, kick, snare, cb, od, st);
@@ -6256,9 +6305,9 @@
         }
       } else {
         // 流光：双细环（主环 + 内圈滞后环）
-        if (cfg.ringStyle === 'dash' || cfg.ringStyle === 'orbit') { try { ctx.setLineDash([7, 5]); } catch (e) {} }
+        setRingDash(cfg.ringStyle, false);
         ctx.strokeStyle = css(od ? cfg.hi : cfg.ring, oal * (cfg.ringStyle === 'soft' ? 0.55 : 0.72));
-        ctx.lineWidth = (cfg.ringStyle === 'thick' ? 2.2 : 1.4) + oal * 1.8;
+        ctx.lineWidth = (cfg.ringStyle === 'thick' ? 2.2 : (cfg.ringStyle === 'facet' ? 1.8 : (cfg.ringStyle === 'void' ? 1.2 : 1.4))) + oal * 1.8;
         ctx.beginPath(); ctx.arc(px, py, orad, 0, TAU2); ctx.stroke();
         ctx.strokeStyle = css(cfg.accent, oal * 0.36);
         ctx.lineWidth = 1;
@@ -6462,7 +6511,8 @@
   resize();
   requestAnimationFrame(idle);
 
-  // ===================== 确定性截图 / 调试接口（不影响正常游玩） =====================
+  // ===================== 确定性截图 / 调试接口（仅 ?debug=1 暴露，不污染正常游玩） =====================
+  if (debugMode) {
   window.__viz = {
     stage: function (theme, lv, tSec, orbStyleIdx) {
       state = 'playing';
@@ -6476,10 +6526,10 @@
       speed = 320; flash = 0; shake = 0; overdriveTime = 0; combo = 6; energy = 72;
       player.x = W * 0.42; player.tx = player.x; player.y = H * 0.78; player.vx = 0; player.alive = true;
       bgParX = clamp((player.x / W - 0.5) * 2, -1, 1);
-      Music.viz = function () {
+      __vizStubMusic('viz', function () {
         return { kick: 0.75, snare: 0.45, hat: 0.5, arp: 0.6, lead: 0.35, bell: 0.4, tom: 0.2, bass: 0.65, pulse: 0.3, beat: 0.3, phase: 0.35, step: 5, bar: 0, energy: 0.62, over: 0 };
-      };
-      Music.pulse = function () { return 0.35; };
+      });
+      __vizStubMusic('pulse', function () { return 0.35; });
       trail = [];
       for (var i = 0; i < 18; i++) {
         var q = i / 17;
@@ -6523,7 +6573,7 @@
       }
       a.halo += (b.halo - a.halo) * mix; a.trailW += (b.trailW - a.trailW) * mix;
       a.ringStyle = b.ringStyle; a.shape = b.shape;
-      orbCfgCur = a; orbCfgTarget = b; orbShapePrev = buildOrbCfg(prevTheme, orbStyle).shape; orbShapeMix = mix;
+      orbCfgCur = a; orbCfgTarget = b; orbShapePrev = buildOrbCfg(prevTheme, orbStyle).shape; orbShapeTo = b.shape; orbShapeMix = mix; orbShapePending = null;
       draw(0.016);
     },
     effectsShot: function () {
@@ -6581,7 +6631,11 @@
       }
       combo = c || 0; comboTimer = 5; bonusScore = 0; score = 0; baseAcc = 0; spawnTimer = 99; overdriveTime = 0; diffTime = 0;
       shake = 0; flash = 0; particles = []; nearFx = []; popups = []; impactFx = []; rings = []; orbRings = []; splashes = []; shards = [];
-      try { Music.sfx = function () {}; Music.setCombo = function () {}; Music.setLevel = function () {}; } catch (e) {}
+      try {
+        __vizStubMusic('sfx', function () {});
+        __vizStubMusic('setCombo', function () {});
+        __vizStubMusic('setLevel', function () {});
+      } catch (e) {}
       updateComboUi();
     },
     stepSlow: function (dt) { update(dt); return { combo: combo, score: score, bonus: bonusScore, alive: player.alive }; },
@@ -6598,7 +6652,8 @@
       draw(0.016);
       return { shards: shards.length, nearFx: nearFx.length, impactFx: impactFx.length };
     },
-    info: function () { return { theme: themeKey, prev: themePrev, mix: +themeMix.toFixed(2), shape: orbCfgCur.shape, level: level, tier: qTier, quality: qualityMode, dpr: dpr, reduceMotion: reduceMotion, allocs: __mkOffN, rush: +rushK.toFixed(2), rushOn: rushOn }; },
+    info: function () { return { theme: themeKey, prev: themePrev, mix: +themeMix.toFixed(2), shape: orbShapeTo, level: level, tier: qTier, quality: qualityMode, dpr: dpr, reduceMotion: reduceMotion, musicHooked: !!__vizMusicOrig, allocs: __mkOffN, rush: +rushK.toFixed(2), rushOn: rushOn }; },
+    cacheInfo: function () { return { vignKeys: Object.keys(gradeCache.vignMap), bgKey: bgCache.key }; },
     dims: function () { return { w: W, h: H }; },
     pool: function () {
       return { particles: particles.length, shards: shards.length, nearFx: nearFx.length, impactFx: impactFx.length, popups: popups.length, sparks: sparks.length, trail: trail.length, splashes: splashes.length, rings: rings.length,
@@ -6610,6 +6665,7 @@
     musicSet: function (n) { Music.setLevel(n); },
     tickAll: function (dt) { Music.tick(); update(dt); draw(dt); }
   };
+  }
 
 })();
 </script>
