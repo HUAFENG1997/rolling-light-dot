@@ -77,6 +77,8 @@
   .orb-pick .lbl { font-size: 12px; color: #9aa0c8; margin-right: 2px; }
   .orb-pick button { padding: 6px 11px; border-radius: 14px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.05); color: #a3a6c9; font-size: 12px; font-weight: 600; cursor: pointer; font-family: inherit; }
   .orb-pick button.on { background: rgba(255,209,102,.22); border-color: rgba(255,209,102,.9); color: #ffd166; }
+  /* 试音室模式：隐藏会遮挡底部音谱的操作按钮与升级横幅 */
+  #stage.audition .boost-btn, #stage.audition .pause-btn, #stage.audition .level-banner { display: none !important; }
   @media (prefers-reduced-motion: reduce) {
     .boost-btn.on { animation: none; }
     .level-banner.show { animation: lvFade 1.2s linear forwards; }
@@ -1143,6 +1145,18 @@
   try {
     if (typeof location !== 'undefined' && /[?&]debug=1\b/.test(location.search)) debugMode = true;
   } catch (eDbg) {}
+  // 底部音谱方案：?spec=0..5 优先，其次读取试音室「采用」的本地偏好，默认 0 = 现版
+  var SPEC_VARIANT = 0;
+  try {
+    if (typeof location !== 'undefined') {
+      var mSpec = /[?&]spec=([0-5])\b/.exec(location.search);
+      if (mSpec) SPEC_VARIANT = parseInt(mSpec[1], 10) || 0;
+      else if (typeof localStorage !== 'undefined') {
+        var svSpec = parseInt(localStorage.getItem('rolling_light_spec'), 10);
+        if (svSpec >= 1 && svSpec <= 5) SPEC_VARIANT = svSpec;
+      }
+    }
+  } catch (eSpec) {}
   var qTier = 2; // 0 low / 1 medium / 2 high
   function detectQualityTier() {
     if (qualityMode === 'low') return 0;
@@ -1152,6 +1166,7 @@
   qTier = detectQualityTier();
   var rawRatio = 1, perfAcc = 0, perfN = 0; // 掉帧自适应用
   var state = 'ready';
+  var auditionOn = false; // 试音室演示模式：光点自动巡航，不生成方块/不计分升级
   var __vizMusicOrig = null;
   function __vizStubMusic(name, fn) {
     if (!__vizMusicOrig) __vizMusicOrig = {};
@@ -1635,10 +1650,13 @@
 
   function reset() {
     __vizRestoreMusic();
+    auditionOn = false;
+    if (stage) stage.classList.remove('audition');
     perfAcc = 0; perfN = 0;
     score = 0; elapsed = 0; spawnTimer = 0; speed = 150; shake = 0; flash = 0;
     level = 1; nearSoundTime = -1; themeKey = 'star';
     combo = 0; comboTimer = 0; maxCombo = 0; bonusScore = 0; popups = []; specPeak = [];
+    specSmooth = []; specSmooth2 = []; specHist = []; specHistAcc = 0; specHistInit = 0; specHistVer++; specWavePrev = null; specWaveCur = null;
     rushK = 0; rushActive = false; rushUiOn = false; rushUiTxt = '';
     energy = 0; overdriveTime = 0; diffTime = 0; baseAcc = 0; embers = []; emberAcc = 0;
     boostUiState = '';
@@ -1984,12 +2002,13 @@
   var pressing = false;
   stage.addEventListener('pointerdown', function (e) {
     if (state !== 'playing') return;
+    if (auditionOn) { pressing = false; try { Music.resume(); } catch (eAud) {} return; }
     pressing = true;
     setTarget(e.clientX);
     if (stage.setPointerCapture) { try { stage.setPointerCapture(e.pointerId); } catch (err) {} }
   });
   stage.addEventListener('pointermove', function (e) {
-    if (state !== 'playing' || !pressing) return;
+    if (state !== 'playing' || !pressing || auditionOn) return;
     setTarget(e.clientX);
   });
   window.addEventListener('pointerup', function () { pressing = false; });
@@ -2212,6 +2231,15 @@
     time += dt;
     elapsed += dt;
 
+    // 试音室演示模式：光点自动巡航，不生成方块、不计分不升级，只让真实音乐驱动画面
+    if (auditionOn) {
+      player.tx = W * (0.5 + 0.24 * Math.sin(time * 0.78));
+      player.y = H * 0.78 + Math.sin(time * 1.7) * 9;
+      comboTimer = 10;
+      baseAcc = 0;
+      obstacles.length = 0;
+    }
+
     // 过载计时
     var od = overdriveTime > 0;
     if (od) {
@@ -2225,9 +2253,9 @@
     }
     if (!od) diffTime += dt;
     baseAcc += dt * (od ? 20 : 10);
-    if (!od) energy = Math.min(100, energy + dt * (2.5 + Math.min(Math.max(level - 1, 0), 20) * 0.06));
+    if (!od) energy = Math.min(auditionOn ? 70 : 100, energy + dt * (2.5 + Math.min(Math.max(level - 1, 0), 20) * 0.06));
     // ---- 独立高连击加速：连击达标后平滑升档，断裂后平滑回落；不达标时完全等同原玩法 ----
-    var rushTgt = (rushOn && combo >= RUSH_COMBO) ? 1 : 0;
+    var rushTgt = (rushOn && !auditionOn && combo >= RUSH_COMBO) ? 1 : 0;
     rushActive = rushTgt > 0;
     rushK += (rushTgt - rushK) * Math.min(1, dt * (rushTgt ? 1.15 : 3.0));
     if (rushK < 0.002) rushK = 0; else if (rushK > 0.998) rushK = 1;
@@ -2266,7 +2294,7 @@
     spawnTimer -= dt * (od ? 0.35 : 1);
     var interval = Math.max(0.2, 0.8 - Math.min(diffTime, 30) * 0.012 - Math.min(Math.max(level - 1, 0), 20) * 0.018);
     interval /= (1 + 0.1 * rushK); // 加速模式下生成稍密一点，但间距仍随速度同步拉开
-    if (spawnTimer <= 0) {
+    if (spawnTimer <= 0 && !auditionOn) {
       spawnTimer = interval * (0.82 + Math.random() * 0.36);
       var w = Math.min(110, W * 0.26) * (0.85 + Math.random() * 0.35);
       var h = 38 * (0.85 + Math.random() * 0.3);
@@ -2332,14 +2360,16 @@
       }
     }
 
-    // 计分（基础 + 连击奖励）+ 升级
-    var total = Math.floor(baseAcc) + bonusScore;
-    if (total !== score) {
-      score = total;
-      scoreEl.textContent = score;
-      var prevLv = level;
-      while (level < 99 && score >= scoreForLevel(level + 1)) level++;
-      if (level !== prevLv) levelUp(level);
+    // 计分（基础 + 连击奖励）+ 升级（试音室不计分，保持指定等级）
+    if (!auditionOn) {
+      var total = Math.floor(baseAcc) + bonusScore;
+      if (total !== score) {
+        score = total;
+        scoreEl.textContent = score;
+        var prevLv = level;
+        while (level < 99 && score >= scoreForLevel(level + 1)) level++;
+        if (level !== prevLv) levelUp(level);
+      }
     }
 
     updateFx(dt);
@@ -2367,6 +2397,10 @@
   var aurKickSm = 0, aurBassSm = 0;
   var bgCache = { key: '', skyDirty: 0 };
   var specPeak = []; // 赛博节奏块峰值保持
+  var specSmooth = [], specSmooth2 = []; // 音谱候选方案：平滑后的柱高
+  var specHist = [], specHistAcc = 0, specHistInit = 0, specHistVer = 0; // 频谱瀑布：历史列与滚动累计
+  var specLed = null; // 频谱瀑布：离屏 LED 点阵（2×2 灯格 + 1 像素间隔）
+  var specWavePrev = null, specWaveCur = null; // 荧光示波器：波形双缓冲（余辉）
   // 背景整层渲染目标：按主画布设备像素的一半渲染（光栅像素量 1/4），每帧再放大贴到主画布；
   // 背景都是柔光/渐变/波浪/星尘，放大后观感基本一致，但软件渲染环境下帧耗时直接砍掉一大半
   var bgLayer = { cv: null, ctx: null, w: 0, h: 0 };
@@ -3116,8 +3150,15 @@
 
     // ---- 全局音乐层：每个场景都叠这一层，负责"爽快"的卡点反馈 ----
     function musicOverlay() {
-      // 1) 底部赛博音谱：斜切霓虹柱 + 流动亮芯 + 悬浮峰值标尺 + 相位游标 + 故障重影
+      // 1) 底部音谱：SPEC_VARIANT 0 = 现版斜切刻度柱；1..5 = 试音室候选方案
+      //    （A 霓虹均衡器 / B 声浪山脊 / C 频谱瀑布 / D 脉冲反应堆 / E 荧光示波器）
       if (vz) {
+        if (SPEC_VARIANT === 1) { specEqDraw(); }
+        else if (SPEC_VARIANT === 2) { specRidgeDraw(); }
+        else if (SPEC_VARIANT === 3) { specFallDraw(); }
+        else if (SPEC_VARIANT === 4) { specArcDraw(); }
+        else if (SPEC_VARIANT === 5) { specScopeDraw(); }
+        else {
         var n = qTier === 0 ? 20 : 28;
         var lows = Math.min(1, k1 * 0.85 + bs * 0.6);
         var mids = Math.min(1, ak * 0.65 + sk * 0.5 + lk * 0.32);
@@ -3257,6 +3298,7 @@
           c.fillRect(w * 0.03, gy, w * 0.94, 2.4);
         }
         c.restore();
+        }
       }
       // 2) 底鼓冲击波：一圈从画面中心向外扩的细环
       if (k1 > 0.03) {
@@ -3307,6 +3349,850 @@
         c.globalAlpha = Math.min(0.48, bs * 0.18 + ek * 0.06);
         c.fillStyle = bgc.bass;
         c.fillRect(0, h * 0.84, w, h * 0.16);
+        c.restore();
+      }
+
+      // ===================== 音谱候选方案（试音室 ?spec=1..5 预览） =====================
+      // A · 霓虹均衡器：左右对称 LED 分段灯柱（立体声 VU 表），军鼓整排打亮
+      function specEqDraw() {
+        var padB = h - safeB - 4;
+        var maxH = Math.min(h * 0.125, 104);
+        var mid = 12, N = mid * 2 + 1;
+        var cw = (w - 18) / N;
+        var bw = Math.max(3.4, Math.min(10, cw - 3.6));
+        var segStep = 6.1, segH = 4.2;
+        var segs = Math.max(6, Math.floor((maxH - 4) / segStep));
+        var baseY = padB - 1;
+        var topY = baseY - segs * segStep;
+        var panelTop = topY - 14;
+        var lows = Math.min(1, k1 * 0.85 + bs * 0.72);
+        var mids = Math.min(1, ak * 0.62 + lk * 0.36 + sk * 0.3);
+        var highs = Math.min(1, hk * 0.92 + bk * 0.42);
+        var tW = time;
+        var idleT = reduceMotion ? 0 : ft;
+
+        c.save();
+        // 底板：上透下实的深色玻璃
+        var pg = c.createLinearGradient(0, panelTop, 0, baseY + 5);
+        pg.addColorStop(0, 'rgba(4,6,18,0)');
+        pg.addColorStop(0.24, 'rgba(4,6,18,0.46)');
+        pg.addColorStop(1, 'rgba(2,3,11,0.93)');
+        c.fillStyle = pg;
+        c.fillRect(0, panelTop, w, baseY + 5 - panelTop);
+        // 顶部横梁 + 中心菱形
+        c.fillStyle = css(pal.obsA, 0.34 + k1 * 0.34);
+        c.fillRect(9, panelTop + 7, w * 0.34, 1);
+        c.fillRect(w - 9 - w * 0.34, panelTop + 7, w * 0.34, 1);
+        c.fillStyle = css(pal.star, 0.62 + 0.34 * k1);
+        c.beginPath();
+        c.moveTo(w / 2, panelTop + 2.4); c.lineTo(w / 2 + 10, panelTop + 7);
+        c.lineTo(w / 2, panelTop + 11.6); c.lineTo(w / 2 - 10, panelTop + 7);
+        c.closePath(); c.fill();
+        c.fillStyle = css(pal.obsB, 0.85);
+        c.fillRect(w / 2 - 2.4, panelTop + 6, 4.8, 2);
+        // 两侧 dB 刻度
+        c.fillStyle = css(pal.star, 0.2 + ek * 0.16);
+        for (var ti = 0; ti < 5; ti++) {
+          var ty = baseY - (ti + 1) * segStep * (segs / 5);
+          var tl = ti === 2 ? 9 : 5;
+          c.fillRect(2, ty, tl, 1);
+          c.fillRect(w - 2 - tl, ty, tl, 1);
+        }
+
+        c.globalCompositeOperation = 'lighter';
+        // 分段颜色：底 obsB → 中 obsA → 顶 star；溢光用同色系低透明渐变
+        var gLed = c.createLinearGradient(0, baseY, 0, topY);
+        gLed.addColorStop(0, css(pal.obsB, 0.95));
+        gLed.addColorStop(0.32, css(pal.obsA, 0.92));
+        gLed.addColorStop(0.72, css(pal.obsA, 0.9));
+        gLed.addColorStop(0.96, css(pal.star, 0.95));
+        gLed.addColorStop(1, css(pal.star, 0.8));
+        var gGlow = c.createLinearGradient(0, baseY, 0, topY);
+        gGlow.addColorStop(0, css(pal.obsA, 0.28));
+        gGlow.addColorStop(0.6, css(pal.obsA, 0.11));
+        gGlow.addColorStop(1, css(pal.star, 0.04));
+        var snRow = sk > 0.18 ? Math.floor(rnd(Math.floor(tW * 15) * 3.7 + 1.1) * segs) : -1;
+        var gCol = (!reduceMotion && (sk > 0.26 || k1 > 0.62)) ? ((Math.floor(tW * 10) * 5 + 4) % N) : -1;
+        var slotY = baseY - segs * segStep;
+
+        for (var i = 0; i < N; i++) {
+          var p = Math.abs(i - mid) / mid;
+          var lowW = Math.max(0, 1 - p / 0.52);
+          var hiW = Math.max(0, (p - 0.42) / 0.58);
+          var midW = Math.max(0, 1 - Math.abs(p - 0.46) / 0.46);
+          var wob = 0.74 + 0.26 * Math.sin(idleT * 5.1 + i * 1.07 + i * i * 0.21);
+          var band = lows * lowW * 1.08 + mids * midW * 0.68 + highs * hiW * 1.02;
+          var idle = 0.075 + 0.04 * Math.sin(idleT * 2.1 + i * 0.63) + 0.02 * Math.sin(idleT * 3.4 + i * 1.7);
+          var lvl;
+          if (reduceMotion) {
+            lvl = Math.max(0.06, band * 0.7 + Math.max(0, idle));
+          } else {
+            lvl = band * wob + Math.max(0, idle) + beat * 0.16 + (p < 0.42 ? k1 * 0.34 * (1 - p / 0.42) : 0);
+          }
+          lvl = clamp(lvl, 0, 1.12);
+          var sm = specSmooth[i] || 0;
+          sm += (lvl - sm) * (1 - Math.exp(-sdt * (lvl > sm ? 24 : 8)));
+          if (Math.abs(lvl - sm) < 0.004) sm = lvl;
+          specSmooth[i] = sm;
+          var lit = Math.round(sm * segs);
+          if (lit < 1 && sm > 0.015) lit = 1;
+          if (lit > segs) lit = segs;
+          var bx = 9 + i * cw + (cw - bw) / 2;
+          if (i === gCol) bx += ((Math.floor(tW * 20) % 3) - 1) * 2.2;
+          // 未点亮槽 + 溢光
+          c.fillStyle = 'rgba(130,160,255,0.05)';
+          c.fillRect(bx, slotY, bw, segs * segStep);
+          if (lit > 0) {
+            var litH = lit * segStep;
+            c.fillStyle = gGlow;
+            c.fillRect(bx - 2.6, baseY - litH, bw + 5.2, litH);
+            c.fillStyle = gLed;
+            for (var s = 0; s < lit; s++) c.fillRect(bx, baseY - s * segStep - segH, bw, segH);
+            // 顶灯帽
+            c.fillStyle = css(pal.star, 0.55 + 0.35 * wob);
+            c.fillRect(bx, baseY - lit * segStep + 0.2, bw, 1.5);
+          }
+          // 峰值保持：星色亮帽 + 撞色缺口
+          var pk = specPeak[i] || 0;
+          if (sm >= pk) pk = sm; else pk = Math.max(0, pk - sdt * (0.34 + 0.2 * ek));
+          specPeak[i] = pk;
+          var pkSeg = Math.round(pk * segs);
+          if (pkSeg > segs) pkSeg = segs;
+          if (pkSeg > 0) {
+            var py = baseY - pkSeg * segStep;
+            c.fillStyle = css(pal.star, 0.9);
+            c.fillRect(bx, py - 1.2, bw, 1.9);
+            c.fillStyle = css(pal.obsB, 0.85);
+            c.fillRect(bx + bw * 0.32, py - 1.2, bw * 0.36, 1.9);
+          }
+          // 军鼓：随机一行整排打亮
+          if (snRow >= 0 && snRow < lit) {
+            c.fillStyle = css(pal.star, 0.36 + 0.4 * sk);
+            c.fillRect(bx - 2, baseY - snRow * segStep - segH, bw + 4, segH);
+          }
+          // 故障列重影
+          if (i === gCol) {
+            c.fillStyle = css(pal.obsB, 0.42 + 0.32 * Math.max(sk, k1));
+            c.fillRect(bx + 3.2, baseY - Math.max(1, lit - 2) * segStep, bw, 3);
+          }
+        }
+        // 基线双轨 + 两端节点
+        c.fillStyle = css(pal.obsB, 0.5 + k1 * 0.34);
+        c.fillRect(9, baseY, w - 18, 1.6);
+        c.fillStyle = css(pal.star, 0.24 + ek * 0.26);
+        c.fillRect(9, baseY + 3.4, w - 18, 0.9);
+        c.fillStyle = css(pal.star, 0.8);
+        c.fillRect(4.5, baseY - 1.4, 3, 4.2);
+        c.fillRect(w - 7.5, baseY - 1.4, 3, 4.2);
+        c.restore();
+      }
+
+      // B · 声浪山脊：合成波山形频谱（前后双层折线 + 渐变填充 + 小节扫描光）
+      function specRidgeDraw() {
+        var padB = h - safeB - 4;
+        var maxH = Math.min(h * 0.125, 104);
+        var topY = padB - maxH - 8;
+        var M = 33;
+        var lows = Math.min(1, k1 * 0.9 + bs * 0.74);
+        var mids = Math.min(1, ak * 0.62 + lk * 0.38 + sk * 0.26);
+        var highs = Math.min(1, hk * 0.92 + bk * 0.44);
+        var idleT = reduceMotion ? 0 : ft;
+        var tW = time;
+        c.save();
+        // 底板与刻度
+        var pg = c.createLinearGradient(0, topY, 0, padB + 4);
+        pg.addColorStop(0, 'rgba(4,6,18,0)');
+        pg.addColorStop(0.5, 'rgba(4,6,18,0.42)');
+        pg.addColorStop(1, 'rgba(2,3,11,0.9)');
+        c.fillStyle = pg;
+        c.fillRect(0, topY, w, padB + 4 - topY);
+        c.fillStyle = css(pal.obsA, 0.1 + ek * 0.05);
+        for (var g = 1; g <= 3; g++) c.fillRect(10, padB - maxH * g / 3.3, w - 20, 1);
+        c.fillStyle = css(pal.star, 0.2 + ek * 0.14);
+        for (var gx = 1; gx < 10; gx++) c.fillRect(Math.round(w * gx / 10), padB - 4, 1, 4);
+
+        var front = [], back = [];
+        for (var i = 0; i < M; i++) {
+          var u = i / (M - 1);
+          var jag = 0.68 + 0.64 * rnd(i * 4.31 + 1.7);
+          // 前层：左低音 → 右高音
+          var bW = Math.pow(1 - u, 1.35), tWt = Math.pow(u, 1.5), mW = Math.sin(u * Math.PI);
+          var idle = 0.075 + 0.045 * Math.sin(idleT * 2.5 + i * 0.82) + 0.022 * Math.sin(idleT * 3.7 - i * 0.5);
+          var env = lows * bW * 1.02 + mids * mW * 0.74 + highs * tWt * 1.0 + Math.max(0, idle) + beat * 0.2 + k1 * (0.14 + 0.3 * bW);
+          var spike = Math.pow(rnd(i * 7.13 + 2.2), 4) * (0.4 + 0.46 * ek);
+          var lvF = reduceMotion ? env * 0.6 + Math.max(0, idle) : env * jag + spike;
+          lvF = clamp(lvF, 0, 1.14);
+          // 后层：反向镜像（低音在右）+ 不同起伏，形成交错山峦
+          var u2 = 1 - u;
+          var bW2 = Math.pow(1 - u2, 1.35), tWt2 = Math.pow(u2, 1.5), mW2 = Math.sin(u2 * Math.PI);
+          var env2 = lows * bW2 * 0.72 + mids * mW2 * 0.5 + highs * tWt2 * 0.76 + Math.max(0, idle * 0.9) + beat * 0.1 + k1 * 0.1;
+          var lvB = reduceMotion ? env2 * 0.5 + Math.max(0, idle) * 0.7 : env2 * (0.64 + 0.56 * rnd(i * 3.17 + 0.4));
+          lvB = clamp(lvB, 0, 0.9);
+          var smF = specSmooth[i] || 0, smB = specSmooth2[i] || 0;
+          smF += (lvF - smF) * (1 - Math.exp(-sdt * (lvF > smF ? 23 : 7)));
+          smB += (lvB - smB) * (1 - Math.exp(-sdt * (lvB > smB ? 15 : 5)));
+          if (Math.abs(lvF - smF) < 0.004) smF = lvF;
+          if (Math.abs(lvB - smB) < 0.004) smB = lvB;
+          specSmooth[i] = smF; specSmooth2[i] = smB;
+          var x = u * w;
+          front.push(x, padB - Math.max(2.5, smF * maxH * 0.99));
+          back.push(x, padB - Math.max(2, smB * maxH * 0.68 + Math.sin(idleT * 1.7 + i * 0.5) * 3 * (reduceMotion ? 0 : 1)));
+        }
+        // 背层：填充 + 描边
+        c.beginPath();
+        c.moveTo(0, padB + 2);
+        for (var bi = 0; bi < M; bi++) c.lineTo(back[bi * 2], back[bi * 2 + 1]);
+        c.lineTo(w, padB + 2);
+        c.closePath();
+        var gB = c.createLinearGradient(0, padB - maxH * 0.7, 0, padB + 2);
+        gB.addColorStop(0, css(pal.obsB, 0.16));
+        gB.addColorStop(1, css(pal.obsB, 0.44));
+        c.fillStyle = gB;
+        c.fill();
+        c.save();
+        c.globalCompositeOperation = 'lighter';
+        c.lineJoin = 'round';
+        c.strokeStyle = css(pal.obsB, 0.5 + 0.2 * sk);
+        c.lineWidth = 1.4;
+        c.beginPath();
+        c.moveTo(back[0], back[1]);
+        for (var bi2 = 1; bi2 < M; bi2++) c.lineTo(back[bi2 * 2], back[bi2 * 2 + 1]);
+        c.stroke();
+        c.restore();
+
+        // 前层：填充 + 发光描边
+        c.beginPath();
+        c.moveTo(0, padB + 2);
+        for (var fi = 0; fi < M; fi++) c.lineTo(front[fi * 2], front[fi * 2 + 1]);
+        c.lineTo(w, padB + 2);
+        c.closePath();
+        var gF = c.createLinearGradient(0, padB - maxH * 0.95, 0, padB + 2);
+        gF.addColorStop(0, css(pal.star, 0.1));
+        gF.addColorStop(0.42, css(pal.obsA, 0.3));
+        gF.addColorStop(1, css(pal.obsA, 0.62));
+        c.fillStyle = gF;
+        c.fill();
+        c.save();
+        c.globalCompositeOperation = 'lighter';
+        c.lineJoin = 'round'; c.lineCap = 'round';
+        var gL = c.createLinearGradient(0, 0, w, 0);
+        gL.addColorStop(0, css(pal.obsA, 0.95));
+        gL.addColorStop(0.5, css(pal.star, 1));
+        gL.addColorStop(1, css(pal.obsB, 0.95));
+        // 外发光
+        c.strokeStyle = css(pal.obsA, 0.2 + ek * 0.12 + k1 * 0.12);
+        c.lineWidth = 7.5;
+        c.beginPath();
+        c.moveTo(front[0], front[1]);
+        for (var fi2 = 1; fi2 < M; fi2++) c.lineTo(front[fi2 * 2], front[fi2 * 2 + 1]);
+        c.stroke();
+        // 主体亮线
+        c.strokeStyle = gL;
+        c.lineWidth = 2.1 + k1 * 0.5;
+        c.beginPath();
+        c.moveTo(front[0], front[1]);
+        for (var fi3 = 1; fi3 < M; fi3++) c.lineTo(front[fi3 * 2], front[fi3 * 2 + 1]);
+        c.stroke();
+        // 山峰亮点（局部高点）
+        c.fillStyle = css(pal.star, 0.86);
+        for (var pi = 1; pi < M - 1; pi++) {
+          var hy = front[pi * 2 + 1], hyl = front[(pi - 1) * 2 + 1], hyr = front[(pi + 1) * 2 + 1];
+          if (padB - hy > maxH * 0.34 && hy <= hyl && hy <= hyr) {
+            c.beginPath();
+            c.arc(front[pi * 2], hy, 1.5 + 0.6 * Math.sin(idleT * 4 + pi), 0, TAU);
+            c.fill();
+          }
+        }
+        c.restore();
+
+        // 地平线光带（底鼓拉长）+ 小节扫描光 + 军鼓横闪
+        c.save();
+        c.globalCompositeOperation = 'lighter';
+        var glowW = w * (0.3 + 0.2 * k1 + 0.08 * ek);
+        var gH = c.createLinearGradient(w / 2 - glowW / 2, 0, w / 2 + glowW / 2, 0);
+        gH.addColorStop(0, css(pal.obsA, 0));
+        gH.addColorStop(0.5, css(pal.star, 0.55 + 0.35 * k1));
+        gH.addColorStop(1, css(pal.obsA, 0));
+        c.fillStyle = gH;
+        c.fillRect(w / 2 - glowW / 2, padB - 1, glowW, 1.8);
+        if (!reduceMotion && vz.step >= 0) {
+          var bp = (((vz.step % 16) + (vz.phase || 0)) / 16);
+          var sx = w * (1 - bp);
+          var sg = c.createLinearGradient(sx - 26, 0, sx + 26, 0);
+          sg.addColorStop(0, css(pal.star, 0));
+          sg.addColorStop(0.5, css(pal.star, 0.1 + ek * 0.06));
+          sg.addColorStop(1, css(pal.star, 0));
+          c.fillStyle = sg;
+          c.fillRect(sx - 26, topY, 52, padB - topY);
+          c.fillStyle = css(pal.star, 0.32);
+          c.fillRect(sx - 0.5, topY + 4, 1, padB - topY - 4);
+        }
+        if (sk > 0.24) {
+          c.fillStyle = css(pal.star, (sk - 0.24) * 0.5);
+          c.fillRect(0, padB - maxH * (0.25 + 0.5 * rnd(Math.floor(tW * 15) * 2.1)), w, 1.4);
+        }
+        c.restore();
+        // 基线
+        c.fillStyle = css(pal.obsA, 0.38 + k1 * 0.3);
+        c.fillRect(0, padB + 1, w, 1.2);
+        c.restore();
+      }
+
+      // C · 频谱瀑布：LED 点阵热力瀑布，横轴每 52ms 向左滚动一格，记录最近约 2.3 秒的频段能量
+      function specFallDraw() {
+        var padB = h - safeB - 4;
+        var maxH = Math.min(h * 0.125, 104);
+        var ROWS = 15, COLS = 44, STEP = 0.052;
+        var bandH = maxH - 4;
+        var topY = padB - bandH;
+        var cellH = bandH / ROWS;
+        var lows = Math.min(1, bs * 0.8 + k1 * 0.95);
+        var mids = Math.min(1, ak * 0.6 + lk * 0.4 + sk * 0.34);
+        var highs = Math.min(1, hk * 0.94 + bk * 0.5 + sk * 0.36);
+        var idleT = reduceMotion ? 0 : ft;
+        var tW = time;
+
+        function makeCol(col) {
+          for (var r = 0; r < ROWS; r++) {
+            var q = r / (ROWS - 1);
+            var wLo = Math.pow(1 - q, 1.55), wHi = Math.pow(q, 1.55), wMi = Math.sin(q * Math.PI);
+            var e = lows * wLo * 0.96 + mids * wMi * 0.72 + highs * wHi * 0.9;
+            e += k1 * Math.pow(1 - q, 2.1) * 0.34;
+            e += ak * 0.14 * Math.max(0, Math.sin(idleT * 5.2 + q * 8.5));
+            e += Math.max(0, 0.075 + 0.05 * Math.sin(idleT * 2.4 + q * 5.1) + 0.02 * Math.sin(idleT * 3.9 - q * 7.3));
+            e += beat * 0.14 + sk * 0.12;
+            e *= 0.8 + 0.38 * rnd(r * 2.37 + 0.7);
+            col[r] = clamp(e, 0, 1);
+          }
+          return col;
+        }
+        // 初始化：用当前列填满整屏（避免开局出现空白条带）
+        if (specHist.length !== COLS) {
+          specHist = [];
+          for (var pi0 = 0; pi0 < COLS; pi0++) specHist.push(makeCol([]));
+          specHistAcc = 0;
+          specHistInit = 1;
+          specHistVer++;
+        }
+        if (!reduceMotion) {
+          specHistAcc += sdt;
+          var guard = 0;
+          while (specHistAcc >= STEP && guard < 3) {
+            specHistAcc -= STEP; guard++;
+            var oldCol = specHist.shift();
+            specHist.push(makeCol(oldCol));
+            specHistVer++;
+          }
+          if (specHistAcc > STEP) specHistAcc = 0;
+        }
+
+        c.save();
+        // 面板玻璃
+        var pg = c.createLinearGradient(0, topY - 8, 0, padB + 5);
+        pg.addColorStop(0, 'rgba(4,6,18,0)');
+        pg.addColorStop(0.22, 'rgba(4,6,18,0.5)');
+        pg.addColorStop(1, 'rgba(2,3,11,0.94)');
+        c.fillStyle = pg;
+        c.fillRect(0, topY - 8, w, padB + 5 - topY + 8);
+        c.fillStyle = css(pal.obsA, 0.4 + 0.2 * k1);
+        c.fillRect(0, topY - 8.5, w, 1.1);
+
+        // 离屏 LED 点阵：每格 2×2 像素 + 1 像素间隔，最近邻放大；仅在历史/调色变化时重绘点阵
+        var TW = COLS * 3 - 1, TH = ROWS * 3 - 1;
+        if (!specLed || !specLed.cv) {
+          var lcv = mkOff(TW, TH);
+          if (lcv && lcv.getContext) {
+            var lctx = lcv.getContext('2d');
+            if (lctx) {
+              var limg = lctx.createImageData(TW, TH);
+              specLed = { cv: lcv, ctx: lctx, img: limg, u32: new Uint32Array(limg.data.buffer), ver: -1, pk: '' };
+            }
+          }
+        }
+        var pk = (pal.obsA[0] | 0) + ',' + (pal.obsA[1] | 0) + ',' + (pal.obsA[2] | 0) + '|' +
+                 (pal.obsB[0] | 0) + ',' + (pal.obsB[1] | 0) + ',' + (pal.obsB[2] | 0) + '|' +
+                 (pal.star[0] | 0) + ',' + (pal.star[1] | 0) + ',' + (pal.star[2] | 0);
+        if (specLed && (specLed.ver !== specHistVer || specLed.pk !== pk)) {
+          specLed.ver = specHistVer; specLed.pk = pk;
+          var u32 = specLed.u32;
+          u32.fill(0);
+          // 颜色分级：暗 obsB / 中 obsA / 亮 star / 白热
+          var cols4 = [
+            [pal.obsB[0], pal.obsB[1], pal.obsB[2], 0.5],
+            [pal.obsA[0], pal.obsA[1], pal.obsA[2], 0.92],
+            [pal.star[0], pal.star[1], pal.star[2], 1],
+            [255, 255, 255, 0.92]
+          ];
+          for (var j = 0; j < COLS; j++) {
+            var col = specHist[j];
+            var fade = 0.16 + 0.84 * Math.pow((j + 0.5) / COLS, 1.15);
+            var tx = j * 3;
+            for (var r = 0; r < ROWS; r++) {
+              var v = col[r];
+              var li = v < 0.12 ? -1 : (v < 0.34 ? 0 : (v < 0.62 ? 1 : (v < 0.86 ? 2 : 3)));
+              if (li < 0) continue;
+              var cc = cols4[li];
+              var f = fade * cc[3];
+              var cr = (cc[0] * f) | 0, cg = (cc[1] * f) | 0, cb = (cc[2] * f) | 0;
+              if (cr > 255) cr = 255; if (cg > 255) cg = 255; if (cb > 255) cb = 255;
+              var pix = (255 << 24) | (cb << 16) | (cg << 8) | cr;
+              var ty = (ROWS - 1 - r) * 3;
+              var idx = ty * TW + tx;
+              u32[idx] = pix; u32[idx + 1] = pix; u32[idx + TW] = pix; u32[idx + TW + 1] = pix;
+            }
+          }
+          specLed.ctx.putImageData(specLed.img, 0, 0);
+        }
+        c.save();
+        c.globalCompositeOperation = 'lighter';
+        if (specLed && specLed.cv) {
+          var prevSm = c.imageSmoothingEnabled;
+          c.imageSmoothingEnabled = false;
+          try { c.drawImage(specLed.cv, 0, 0, TW, TH, 0, topY, w, bandH); } catch (eLed) {}
+          c.imageSmoothingEnabled = prevSm;
+        } else {
+          // 兜底：离屏画布不可用时直接绘制
+          for (var bj = 0; bj < COLS; bj++) {
+            var bcol = specHist[bj] || [];
+            var bf = 0.16 + 0.84 * Math.pow((bj + 0.5) / COLS, 1.15);
+            for (var br = 0; br < ROWS; br++) {
+              var bv = bcol[br] || 0;
+              if (bv < 0.12) continue;
+              c.globalAlpha = bf * Math.min(1, 0.5 + bv * 0.6);
+              c.fillStyle = bv > 0.62 ? css(pal.star, 0.95) : (bv > 0.34 ? css(pal.obsA, 0.9) : css(pal.obsB, 0.85));
+              c.fillRect(bj * (w / COLS) + 0.5, padB - (br + 1) * cellH + 0.55, w / COLS - 1.0, cellH - 1.1);
+            }
+          }
+          c.globalAlpha = 1;
+        }
+        // 横向刻度线（很淡，仪表感）
+        c.fillStyle = css(pal.obsA, 0.055);
+        for (var gr = 1; gr < 5; gr++) c.fillRect(0, topY + bandH * gr / 5, w, 0.8);
+        // 右侧扫描线 + 状态灯
+        c.fillStyle = css(pal.star, 0.55 + 0.35 * beat);
+        c.fillRect(w - 1.6, topY, 1.6, bandH);
+        var pipOn = (!reduceMotion && Math.sin(tW * 7.5) > -0.2);
+        c.fillStyle = css(pal.obsB, pipOn ? 0.95 : 0.25);
+        c.fillRect(w - 12, topY - 6.5, 4, 4);
+        // 左侧频段指示（低/中/高）
+        var zones = [2, 7, 12];
+        var zCols = [css(pal.obsB, 0.95), css(pal.obsA, 0.95), css(pal.star, 0.95)];
+        var zVal = [lows, mids, highs];
+        for (var zi = 0; zi < 3; zi++) {
+          c.globalAlpha = 0.22 + 0.7 * Math.min(1, zVal[zi]);
+          c.fillStyle = zCols[zi];
+          c.fillRect(2, padB - (zones[zi] + 1) * cellH + cellH * 0.22, 3, cellH * 0.56);
+        }
+        c.globalAlpha = 1;
+        if (sk > 0.22 && !reduceMotion) {
+          c.fillStyle = css(pal.star, (sk - 0.22) * 0.7);
+          c.fillRect(0, padB - (Math.floor(rnd(Math.floor(tW * 15) * 3.1) * ROWS) + 0.5) * cellH, w, 1.4);
+        }
+        c.fillStyle = css(pal.obsB, 0.45 + k1 * 0.35);
+        c.fillRect(0, padB + 1, w, 1.4);
+        c.restore();
+        c.restore();
+      }
+
+      // D · 脉冲反应堆：半环放射声谱 + 中央能量核心 + 底鼓冲击波
+      function specArcDraw() {
+        var padB = h - safeB - 4;
+        var maxH = Math.min(h * 0.125, 104);
+        var cx = w / 2, cy = padB;
+        var Rmax = Math.max(46, Math.min(88, maxH - 12));
+        var R0 = Rmax * 0.27;
+        var Rd = Rmax + 8;
+        var M = 27;
+        var lows = Math.min(1, k1 * 0.9 + bs * 0.76);
+        var mids = Math.min(1, ak * 0.62 + lk * 0.38 + sk * 0.26);
+        var highs = Math.min(1, hk * 0.92 + bk * 0.42);
+        var idleT = reduceMotion ? 0 : ft;
+        var tW = time;
+        var topY = cy - Rd - 4;
+
+        c.save();
+        var pg = c.createLinearGradient(0, topY - 6, 0, cy + 5);
+        pg.addColorStop(0, 'rgba(4,6,18,0)');
+        pg.addColorStop(0.55, 'rgba(4,6,18,0.42)');
+        pg.addColorStop(1, 'rgba(2,3,11,0.92)');
+        c.fillStyle = pg;
+        c.fillRect(0, topY - 6, w, cy + 5 - topY + 6);
+        // 半球玻璃罩
+        var domeG = c.createRadialGradient(cx, cy, R0 * 0.4, cx, cy, Rd);
+        domeG.addColorStop(0, 'rgba(5,8,24,0.86)');
+        domeG.addColorStop(0.72, 'rgba(4,6,20,0.6)');
+        domeG.addColorStop(1, 'rgba(4,6,20,0.28)');
+        c.fillStyle = domeG;
+        c.beginPath();
+        c.arc(cx, cy, Rd, Math.PI, 0);
+        c.closePath();
+        c.fill();
+        // 两侧支撑轨 + 灯珠
+        var railY = cy - 1;
+        var railW = cx - Rd - 4;
+        if (railW > 6) {
+          var gL = c.createLinearGradient(0, 0, cx - Rd, 0);
+          gL.addColorStop(0, css(pal.obsA, 0.05));
+          gL.addColorStop(0.6, css(pal.obsA, 0.34 + ek * 0.2));
+          gL.addColorStop(1, css(pal.obsA, 0.7 + k1 * 0.2));
+          c.fillStyle = gL;
+          c.fillRect(0, railY, railW, 1.2);
+          var gR = c.createLinearGradient(w, 0, cx + Rd, 0);
+          gR.addColorStop(0, css(pal.obsB, 0.05));
+          gR.addColorStop(0.6, css(pal.obsB, 0.34 + ek * 0.2));
+          gR.addColorStop(1, css(pal.obsB, 0.7 + k1 * 0.2));
+          c.fillStyle = gR;
+          c.fillRect(cx + Rd, railY, railW, 1.2);
+          for (var pi = 0; pi < 3; pi++) {
+            var px = 8 + pi * ((railW - 10) / 3);
+            var pa = (0.3 + 0.55 * Math.abs(Math.sin(idleT * 1.6 + pi * 0.9))) * (0.45 + 0.55 * ek);
+            c.fillStyle = css(pal.obsA, pa);
+            c.fillRect(px, railY - 2, 3, 5);
+            c.fillStyle = css(pal.obsB, pa);
+            c.fillRect(w - px - 3, railY - 2, 3, 5);
+          }
+          c.fillStyle = css(pal.star, 0.35 + ek * 0.35);
+          c.fillRect(4, railY - 5, 1.4, 11);
+          c.fillRect(w - 5.4, railY - 5, 1.4, 11);
+        }
+
+        c.save();
+        c.globalCompositeOperation = 'lighter';
+        c.lineCap = 'round';
+        // 外圈刻度
+        c.strokeStyle = css(pal.obsB, 0.3 + hk * 0.28);
+        c.lineWidth = 1;
+        c.beginPath();
+        for (var ti = 0; ti < 24; ti++) {
+          var ta = Math.PI + (ti + 0.5) / 24 * Math.PI;
+          var tIn = Rd - (ti % 4 === 0 ? 5 : 3);
+          c.moveTo(cx + Math.cos(ta) * tIn, cy + Math.sin(ta) * tIn);
+          c.lineTo(cx + Math.cos(ta) * (Rd - 0.4), cy + Math.sin(ta) * (Rd - 0.4));
+        }
+        c.stroke();
+        // 罩边主弧
+        c.strokeStyle = css(pal.obsA, 0.4 + k1 * 0.28);
+        c.lineWidth = 1.4;
+        c.beginPath();
+        c.arc(cx, cy, Rd, Math.PI, 0);
+        c.stroke();
+        // 外环能量弧（随 ek 向两侧延伸，蓄满时接近合拢）
+        var arcSpan = (0.05 + 0.62 * ek) * (Math.PI / 2);
+        var arcR = Rd + 4.5;
+        c.strokeStyle = css(pal.star, 0.34 + ek * 0.4);
+        c.lineWidth = 2 + ek * 1.2;
+        c.beginPath();
+        c.arc(cx, cy, arcR, Math.PI + 0.1, Math.PI + 0.1 + arcSpan);
+        c.stroke();
+        c.beginPath();
+        c.arc(cx, cy, arcR, -0.1 - arcSpan, -0.1);
+        c.stroke();
+
+        // 放射声谱柱（左右镜像，中央为低频）
+        var rStart = R0 + 5;
+        var barAng = [], barLen = [];
+        for (var b = 0; b < M; b++) {
+          var q = (b + 0.5) / M;
+          var p = Math.abs(q - 0.5) * 2;
+          var th = Math.PI + q * Math.PI;
+          var lowW = Math.pow(1 - p, 1.05);
+          var hiW = Math.pow(p, 1.55);
+          var midW = Math.sin(p * Math.PI);
+          var wob = 0.78 + 0.22 * Math.sin(idleT * 5.6 + b * 1.03 + b * b * 0.13);
+          var idle = 0.075 + 0.04 * Math.sin(idleT * 2.2 + b * 0.66) + 0.02 * Math.sin(idleT * 3.6 + b * 1.4);
+          var lvl;
+          if (reduceMotion) {
+            lvl = (lows * lowW * 0.9 + mids * midW * 0.55 + highs * hiW * 0.9) * 0.6 + Math.max(0, idle);
+          } else {
+            lvl = (lows * lowW * 0.94 + mids * midW * 0.56 + highs * hiW * 0.92) * wob
+                + Math.max(0, idle) + beat * 0.2 + k1 * (0.12 + 0.3 * lowW);
+            if (b === 13) lvl += sk * 0.34;
+          }
+          lvl = clamp(lvl, 0, 1.12);
+          var sm = specSmooth[b] || 0;
+          sm += (lvl - sm) * (1 - Math.exp(-sdt * (lvl > sm ? 24 : 8)));
+          if (Math.abs(lvl - sm) < 0.004) sm = lvl;
+          specSmooth[b] = sm;
+          var len = (4 + sm * (Rmax - rStart)) * 0.96;
+          if (len > Rmax - rStart) len = Rmax - rStart;
+          barAng.push(th); barLen.push(len);
+        }
+        c.lineCap = 'butt';
+        // 溢光底柱
+        c.strokeStyle = css(pal.obsA, 0.13 + ek * 0.06);
+        c.lineWidth = 9.5;
+        c.beginPath();
+        for (var b2 = 0; b2 < M; b2++) {
+          var th2 = barAng[b2], cs2 = Math.cos(th2), sn2 = Math.sin(th2);
+          c.moveTo(cx + cs2 * rStart, cy + sn2 * rStart);
+          c.lineTo(cx + cs2 * (rStart + barLen[b2]), cy + sn2 * (rStart + barLen[b2]));
+        }
+        c.stroke();
+        // 主柱（径向渐变：内 obsB → 外 star）
+        var gRad = c.createRadialGradient(cx, cy, R0, cx, cy, Rmax + 6);
+        gRad.addColorStop(0, css(pal.obsB, 0.9));
+        gRad.addColorStop(0.42, css(pal.obsA, 0.96));
+        gRad.addColorStop(0.84, css(pal.star, 0.96));
+        gRad.addColorStop(1, css(pal.star, 0.8));
+        c.strokeStyle = gRad;
+        c.lineWidth = Math.max(3, Rmax * 0.048);
+        c.beginPath();
+        for (var b3 = 0; b3 < M; b3++) {
+          var th3 = barAng[b3], cs3 = Math.cos(th3), sn3 = Math.sin(th3);
+          c.moveTo(cx + cs3 * rStart, cy + sn3 * rStart);
+          c.lineTo(cx + cs3 * (rStart + barLen[b3]), cy + sn3 * (rStart + barLen[b3]));
+        }
+        c.stroke();
+        // 柱尖亮点
+        c.fillStyle = css(pal.star, 0.88 + 0.1 * beat);
+        c.beginPath();
+        for (var b4 = 0; b4 < M; b4++) {
+          var th4 = barAng[b4];
+          var er = rStart + barLen[b4] - 1;
+          var px4 = cx + Math.cos(th4) * er, py4 = cy + Math.sin(th4) * er;
+          c.moveTo(px4 + 1.9, py4);
+          c.arc(px4, py4, 1.9, 0, TAU);
+        }
+        c.fill();
+        // 军鼓：两根错位重影柱
+        if (!reduceMotion && sk > 0.24) {
+          var gi = Math.floor(rnd(Math.floor(tW * 16) * 4.3) * M);
+          for (var gk = 0; gk < 2; gk++) {
+            var gj = (gi + gk * 11) % M;
+            var gth = barAng[gj] + (gk ? 0.055 : -0.055);
+            c.strokeStyle = css(gk ? pal.obsB : pal.star, 0.35 + 0.5 * sk);
+            c.lineWidth = 2.4;
+            c.beginPath();
+            c.moveTo(cx + Math.cos(gth) * (rStart + 4), cy + Math.sin(gth) * (rStart + 4));
+            c.lineTo(cx + Math.cos(gth) * (rStart + barLen[gj] + 5), cy + Math.sin(gth) * (rStart + barLen[gj] + 5));
+            c.stroke();
+          }
+        }
+        // 内环 + 核心半圆光
+        c.strokeStyle = css(pal.obsA, 0.5 + k1 * 0.3);
+        c.lineWidth = 1.5;
+        c.beginPath();
+        c.arc(cx, cy, R0 + 1, Math.PI, 0);
+        c.stroke();
+        c.strokeStyle = css(pal.star, 0.3 + beat * 0.45);
+        c.lineWidth = 1.2;
+        c.beginPath();
+        c.arc(cx, cy, R0 - 5, Math.PI, 0);
+        c.stroke();
+        var coreR = R0 * 0.52 + beat * 2.4;
+        var coreG = c.createRadialGradient(cx, cy, 0, cx, cy, coreR * 2.2);
+        coreG.addColorStop(0, 'rgba(255,255,255,0.95)');
+        coreG.addColorStop(0.35, css(pal.star, 0.9));
+        coreG.addColorStop(0.7, css(pal.obsA, 0.55));
+        coreG.addColorStop(1, css(pal.obsA, 0));
+        c.fillStyle = coreG;
+        c.beginPath();
+        c.arc(cx, cy, coreR * 2.2, Math.PI, 0);
+        c.closePath();
+        c.fill();
+        // 底鼓冲击波（从核心向外扩散的半环）
+        if (k1 > 0.04) {
+          var swR = R0 + (1 - k1) * (Rmax - R0 + 6);
+          c.strokeStyle = css(k1 > 0.6 ? pal.star : pal.obsB, k1 * k1 * 0.6);
+          c.lineWidth = 1 + k1 * 2.6;
+          c.beginPath();
+          c.arc(cx, cy, swR, Math.PI, 0);
+          c.stroke();
+        }
+        c.restore();
+        c.restore();
+      }
+
+      // E · 荧光示波器：示波波形（余辉 + 故障分裂）+ 底部细频带 + 触发点
+      function specScopeDraw() {
+        var padB = h - safeB - 4;
+        var maxH = Math.min(h * 0.125, 104);
+        var panelH = Math.min(maxH + 12, 118);
+        var topY = padB - panelH + 2;
+        var stripH = Math.max(16, Math.round(panelH * 0.22));
+        var stripBase = padB - 1;
+        var stripTop = stripBase - stripH;
+        var waveTop = topY + 6;
+        var waveBot = stripTop - 7;
+        var waveMid = (waveTop + waveBot) / 2;
+        var waveAmp = Math.max(8, (waveBot - waveTop) / 2);
+        var lows = Math.min(1, k1 * 0.88 + bs * 0.72);
+        var mids = Math.min(1, ak * 0.62 + lk * 0.38 + sk * 0.26);
+        var highs = Math.min(1, hk * 0.92 + bk * 0.42);
+        var idleT = reduceMotion ? 0 : ft;
+        var tW = time;
+        var tSec = Math.floor(tW * 15);
+
+        c.save();
+        // 面板玻璃
+        var pg = c.createLinearGradient(0, topY, 0, padB + 4);
+        pg.addColorStop(0, 'rgba(4,6,18,0.12)');
+        pg.addColorStop(0.3, 'rgba(4,6,18,0.56)');
+        pg.addColorStop(1, 'rgba(2,3,11,0.94)');
+        c.fillStyle = pg;
+        c.fillRect(0, topY, w, padB + 4 - topY);
+        // 四角机甲框
+        c.strokeStyle = css(pal.obsA, 0.42 + k1 * 0.24);
+        c.lineWidth = 1.2;
+        var cl = 9;
+        c.beginPath();
+        c.moveTo(4, topY + 2 + cl); c.lineTo(4, topY + 2); c.lineTo(4 + cl, topY + 2);
+        c.moveTo(w - 4, topY + 2 + cl); c.lineTo(w - 4, topY + 2); c.lineTo(w - 4 - cl, topY + 2);
+        c.moveTo(4, padB - 2 - cl); c.lineTo(4, padB - 2); c.lineTo(4 + cl, padB - 2);
+        c.moveTo(w - 4, padB - 2 - cl); c.lineTo(w - 4, padB - 2); c.lineTo(w - 4 - cl, padB - 2);
+        c.stroke();
+        // 网格 + 中线
+        c.fillStyle = css(pal.obsA, 0.07 + ek * 0.04);
+        for (var gx = 1; gx < 12; gx++) c.fillRect(Math.round(w * gx / 12), topY + 5, 1, stripTop - topY - 8);
+        c.fillRect(6, waveMid, w - 12, 0.9);
+        c.fillStyle = css(pal.star, 0.16 + ek * 0.12);
+        c.fillRect(6, waveMid - waveAmp * 0.62, w - 12, 0.8);
+        c.fillRect(6, waveMid + waveAmp * 0.62, w - 12, 0.8);
+        // 边缘刻度
+        c.fillStyle = css(pal.obsA, 0.34 + hk * 0.24);
+        for (var my = 0; my < 5; my++) {
+          var ty2 = waveTop + (my / 4) * (waveBot - waveTop);
+          c.fillRect(4, ty2, 3, 1);
+          c.fillRect(w - 7, ty2, 3, 1);
+        }
+
+        // 生成波形（多声部叠加的合成波形；复用双缓冲，避免每帧新建数组）
+        var NP = 76;
+        var wave = specWaveCur;
+        if (!wave || wave.length !== NP * 2) {
+          wave = [];
+          for (var wz = 0; wz < NP * 2; wz++) wave.push(0);
+        }
+        var ampScale = 0.7 + Math.min(0.95, bs * 0.42 + k1 * 0.46 + lk * 0.14) + beat * 0.14;
+        var ph = idleT;
+        var g1 = Math.sin(tSec * 1.7) * 0.6, g2 = Math.sin(tSec * 2.9 + 1.3) * 0.6;
+        for (var i = 0; i < NP; i++) {
+          var u = i / (NP - 1);
+          var a = u * Math.PI * 2;
+          var v = Math.sin(a * 2 + ph * 3.1 + 0.4) * (0.3 + bs * 0.36)
+                + Math.sin(a * 5 - ph * 4.3) * (0.15 + ak * 0.28 + hk * 0.12)
+                + Math.sin(a * 9 + ph * 6.1) * (0.05 + sk * 0.2 + hk * 0.1)
+                + Math.sin(a * 1 - ph * 1.5) * (0.17 + k1 * 0.5)
+                + Math.sin(a * 3 + ph * 2.2) * (0.07 + lk * 0.16);
+          if (reduceMotion) v = Math.sin(a * 2 + 0.4) * 0.3 + Math.sin(a * 5) * 0.16 + Math.sin(a) * 0.17;
+          var spk = 0;
+          if (sk > 0.24 && !reduceMotion) {
+            var d1 = u - (0.24 + 0.12 * g1), d2 = u - (0.64 + 0.12 * g2);
+            if (d1 < 0.055 && d1 > -0.055) spk += (1 - Math.abs(d1) / 0.055) * sk * 0.95;
+            if (d2 < 0.045 && d2 > -0.045) spk -= (1 - Math.abs(d2) / 0.045) * sk * 0.8;
+          }
+          var y = waveMid - clamp(v * ampScale + spk, -1.18, 1.18) * waveAmp * 0.9;
+          wave[i * 2] = 2 + u * (w - 4);
+          wave[i * 2 + 1] = y;
+        }
+        function traceWave() {
+          c.beginPath();
+          c.moveTo(wave[0], wave[1]);
+          for (var wi = 1; wi < NP; wi++) c.lineTo(wave[wi * 2], wave[wi * 2 + 1]);
+        }
+
+        c.save();
+        c.globalCompositeOperation = 'lighter';
+        c.lineJoin = 'round'; c.lineCap = 'round';
+        // 余辉（上一帧波形）
+        if (specWavePrev && specWavePrev.length === wave.length) {
+          c.strokeStyle = css(pal.obsB, 0.24);
+          c.lineWidth = 1.5;
+          c.beginPath();
+          c.moveTo(specWavePrev[0], specWavePrev[1]);
+          for (var pv = 1; pv < NP; pv++) c.lineTo(specWavePrev[pv * 2], specWavePrev[pv * 2 + 1]);
+          c.stroke();
+        }
+        // 军鼓故障：撞色错位重影
+        if (sk > 0.28 && !reduceMotion) {
+          var dxg = 1.5 + sk * 3.5;
+          c.strokeStyle = css(pal.obsB, 0.2 + 0.34 * sk);
+          c.lineWidth = 1.8;
+          c.save(); c.translate(dxg, 0); traceWave(); c.stroke(); c.restore();
+          c.strokeStyle = css(pal.obsA, 0.2 + 0.26 * sk);
+          c.save(); c.translate(-dxg, 0); traceWave(); c.stroke(); c.restore();
+        }
+        // 外发光 → 中亮 → 白热芯
+        c.strokeStyle = css(pal.obsA, 0.2 + ek * 0.1);
+        c.lineWidth = 7;
+        traceWave(); c.stroke();
+        c.strokeStyle = css(pal.obsA, 0.7 + k1 * 0.2);
+        c.lineWidth = 2.8;
+        traceWave(); c.stroke();
+        var gLine = c.createLinearGradient(0, 0, w, 0);
+        gLine.addColorStop(0, css(pal.star, 0.75));
+        gLine.addColorStop(0.5, css([255, 255, 255], 0.98));
+        gLine.addColorStop(1, css(pal.star, 0.8));
+        c.strokeStyle = gLine;
+        c.lineWidth = 1.3;
+        traceWave(); c.stroke();
+        // 触发点：沿波形移动的亮斑（按小节相位）
+        if (!reduceMotion && vz.step >= 0) {
+          var tp = (((vz.step % 16) + (vz.phase || 0)) / 16);
+          var ti2 = Math.round(tp * (NP - 1));
+          var tx = wave[ti2 * 2], ty = wave[ti2 * 2 + 1];
+          c.fillStyle = css(pal.star, 0.14 + 0.1 * beat);
+          c.fillRect(tx - 0.7, waveTop, 1.4, waveBot - waveTop);
+          var tg = c.createRadialGradient(tx, ty, 0, tx, ty, 11);
+          tg.addColorStop(0, css(pal.star, 0.85));
+          tg.addColorStop(0.35, css(pal.obsB, 0.4));
+          tg.addColorStop(1, css(pal.obsB, 0));
+          c.fillStyle = tg;
+          c.beginPath(); c.arc(tx, ty, 11, 0, TAU); c.fill();
+          c.fillStyle = 'rgba(255,255,255,0.96)';
+          c.beginPath(); c.arc(tx, ty, 2.1, 0, TAU); c.fill();
+        }
+        // 双缓冲轮换：本帧波形成为下一帧的余辉，旧余辉缓冲回收给下一帧写入
+        var waveOld = specWavePrev;
+        specWavePrev = wave;
+        specWaveCur = waveOld;
+
+        // 底部细频带条
+        var FN = 32;
+        var fx0 = 12, fw = w - 24, fcw = fw / FN;
+        var fbw = Math.max(2.2, fcw - 1.7);
+        c.fillStyle = css(pal.obsA, 0.1 + ek * 0.07);
+        c.fillRect(8, stripTop - 1, w - 16, stripH + 4);
+        var gStrip = c.createLinearGradient(0, stripBase, 0, stripTop);
+        gStrip.addColorStop(0, css(pal.obsB, 0.92));
+        gStrip.addColorStop(0.55, css(pal.obsA, 0.94));
+        gStrip.addColorStop(1, css(pal.star, 0.96));
+        for (var fi = 0; fi < FN; fi++) {
+          var q = fi / (FN - 1);
+          var wLo = Math.pow(1 - q, 1.35), wHi = Math.pow(q, 1.55), wMi = Math.sin(q * Math.PI);
+          var idle = 0.1 + 0.07 * Math.sin(idleT * 2.3 + fi * 0.55) + 0.04 * Math.sin(idleT * 3.7 - fi * 0.9);
+          var lvl2;
+          if (reduceMotion) lvl2 = (lows * wLo + mids * wMi * 0.7 + highs * wHi) * 0.6 + Math.max(0, idle);
+          else lvl2 = (lows * wLo * 1.06 + mids * wMi * 0.7 + highs * wHi * 1.06) + Math.max(0, idle) + beat * 0.18 + k1 * (0.1 + 0.22 * wLo);
+          lvl2 = clamp(lvl2, 0, 1.14);
+          var sm2 = specSmooth[fi] || 0;
+          sm2 += (lvl2 - sm2) * (1 - Math.exp(-sdt * (lvl2 > sm2 ? 26 : 9)));
+          if (Math.abs(lvl2 - sm2) < 0.004) sm2 = lvl2;
+          specSmooth[fi] = sm2;
+          var bh = 2 + sm2 * (stripH - 4);
+          var bx2 = fx0 + fi * fcw + (fcw - fbw) / 2;
+          c.fillStyle = gStrip;
+          c.fillRect(bx2, stripBase - bh, fbw, bh);
+          var pkf = specPeak[fi] || 0;
+          if (sm2 >= pkf) pkf = sm2; else pkf = Math.max(0, pkf - sdt * (0.5 + 0.3 * ek));
+          specPeak[fi] = pkf;
+          if (pkf > 0.08) {
+            c.fillStyle = css(pal.star, 0.86);
+            c.fillRect(bx2, stripBase - 2 - pkf * (stripH - 4), fbw, 1.6);
+          }
+        }
+        c.fillStyle = css(pal.obsB, 0.5 + k1 * 0.35);
+        c.fillRect(9, stripBase + 0.5, w - 18, 1.3);
+        c.restore();
+        // 顶部状态点 + 标题条（source-over）
+        c.fillStyle = css(pal.obsB, 0.5 + 0.45 * Math.max(0, Math.sin(tW * 6)));
+        c.fillRect(10, topY + 6, 3.4, 3.4);
+        c.fillStyle = css(pal.obsA, 0.45 + sk * 0.35);
+        c.fillRect(17, topY + 7, 16, 1.4);
+        c.fillRect(36, topY + 7, 8, 1.4);
+        // 中线光带
+        c.fillStyle = css(pal.star, 0.06 + 0.1 * k1);
+        c.fillRect(0, waveMid - 1, w, 2);
         c.restore();
       }
     }
@@ -6652,7 +7538,103 @@
       draw(0.016);
       return { shards: shards.length, nearFx: nearFx.length, impactFx: impactFx.length };
     },
-    info: function () { return { theme: themeKey, prev: themePrev, mix: +themeMix.toFixed(2), shape: orbShapeTo, level: level, tier: qTier, quality: qualityMode, dpr: dpr, reduceMotion: reduceMotion, musicHooked: !!__vizMusicOrig, allocs: __mkOffN, rush: +rushK.toFixed(2), rushOn: rushOn }; },
+    info: function () { return { theme: themeKey, prev: themePrev, mix: +themeMix.toFixed(2), shape: orbShapeTo, level: level, tier: qTier, quality: qualityMode, dpr: dpr, reduceMotion: reduceMotion, musicHooked: !!__vizMusicOrig, allocs: __mkOffN, rush: +rushK.toFixed(2), rushOn: rushOn, spec: SPEC_VARIANT, audition: auditionOn }; },
+    specVariant: function (n) {
+      n = n | 0;
+      SPEC_VARIANT = (n >= 0 && n <= 5) ? n : 0;
+      specPeak = []; specSmooth = []; specSmooth2 = []; specHist = []; specHistAcc = 0; specHistInit = 0; specHistVer++; specWavePrev = null; specWaveCur = null;
+      if (state === 'playing' || state === 'paused') draw(0.016);
+      return SPEC_VARIANT;
+    },
+    auditionStart: function (lv, boost) {
+      lv = Math.max(1, lv | 0) || 1;
+      __vizRestoreMusic();
+      reset();
+      auditionOn = true;
+      stage.classList.add('audition');
+      state = 'playing';
+      level = lv;
+      themeKey = themeFor(lv);
+      pal = clonePal(paletteFor(lv));
+      palTarget = paletteFor(lv);
+      themePrev = null; themeMix = 1; palPrev = null;
+      resetOrbTheme(themeKey);
+      player.x = W * 0.5; player.tx = W * 0.5; player.y = H * 0.78; player.vx = 0; player.alive = true;
+      combo = Math.max(0, boost | 0); comboTimer = 10;
+      score = 0; baseAcc = 0; bonusScore = 0; scoreEl.textContent = '0';
+      lvChip.textContent = 'LV ' + lv;
+      updateComboUi(); updateBoostUi();
+      overlay.classList.add('hide');
+      stage.classList.remove('paused');
+      pauseBtn.classList.remove('on');
+      cancelAnimationFrame(rafId);
+      last = 0;
+      try {
+        Music.start(lv);
+        Music.setTheme(themeKey);
+        Music.setLevel(lv);
+        Music.stageLevel = lv; Music.wantLevel = lv; Music.bpmCur = Music.bpmFor(lv); Music._lv = lv;
+        Music.setCombo(combo);
+        Music.setRush(0); Music.setOverdrive(false);
+        Music.stepDur = (60 / Music.effBpm()) / 4;
+      } catch (eAud) {}
+      rafId = requestAnimationFrame(loop);
+      return this.auditionInfo();
+    },
+    auditionSet: function (lv, boost) {
+      lv = Math.max(1, lv | 0) || 1;
+      if (!auditionOn) return this.auditionStart(lv, boost);
+      var nk = themeFor(lv);
+      if (nk !== themeKey) {
+        startThemeTransition(themeKey, pal);
+        syncOrbTheme(nk);
+      }
+      level = lv; themeKey = nk;
+      palTarget = paletteFor(lv);
+      lvChip.textContent = 'LV ' + lv;
+      if (boost != null) {
+        combo = Math.max(0, boost | 0); comboTimer = 10; updateComboUi();
+        try { Music.setCombo(combo); } catch (eBoost) {}
+      }
+      try {
+        Music.setTheme(nk);
+        Music.setLevel(lv);
+        Music.stageLevel = lv; Music.wantLevel = lv; Music.bpmCur = Music.bpmFor(lv); Music._lv = lv;
+        Music.stepDur = (60 / Music.effBpm()) / 4;
+      } catch (eSet) {}
+      return this.auditionInfo();
+    },
+    auditionPlay: function (lv, boost) {
+      if (!auditionOn) return this.auditionStart(lv, boost);
+      if (boost != null) {
+        combo = Math.max(0, boost | 0); comboTimer = 10; updateComboUi();
+        try { Music.setCombo(combo); } catch (eBoost2) {}
+      }
+      if (!Music.playing || !Music.ctx) {
+        try {
+          Music.start(level);
+          Music.setTheme(themeKey);
+          Music.setLevel(level);
+          Music.stageLevel = level; Music.wantLevel = level; Music.bpmCur = Music.bpmFor(level); Music._lv = level;
+          Music.setCombo(combo);
+          Music.stepDur = (60 / Music.effBpm()) / 4;
+        } catch (ePlay) {}
+      } else {
+        try { Music.resume(); } catch (eRes) {}
+      }
+      return this.auditionInfo();
+    },
+    auditionStop: function () {
+      try { Music.stop(); } catch (eStop) {}
+      return this.auditionInfo();
+    },
+    auditionResume: function () {
+      try { Music.resume(); } catch (eRs) {}
+      return this.auditionInfo();
+    },
+    auditionInfo: function () {
+      return { playing: Music.playing, ctx: Music.ctx ? Music.ctx.state : 'none', lv: level, theme: themeKey, combo: combo, run: auditionOn, spec: SPEC_VARIANT };
+    },
     cacheInfo: function () { return { vignKeys: Object.keys(gradeCache.vignMap), bgKey: bgCache.key }; },
     dims: function () { return { w: W, h: H }; },
     pool: function () {

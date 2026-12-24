@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>滚动的光点 · 音谱试音室</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html { background: #070912; }
+  body {
+    min-height: 100vh; color: #e8ecff;
+    background:
+      radial-gradient(1100px 620px at 76% -8%, rgba(96,74,230,.26), transparent 58%),
+      radial-gradient(900px 560px at 6% 108%, rgba(0,196,255,.14), transparent 60%),
+      #070912;
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased; padding: 22px 20px 46px; user-select: none;
+  }
+  body::before {
+    content: ''; position: fixed; inset: 0; pointer-events: none; opacity: .5;
+    background-image:
+      linear-gradient(rgba(120,150,255,.045) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(120,150,255,.045) 1px, transparent 1px);
+    background-size: 44px 44px;
+    -webkit-mask-image: radial-gradient(900px 600px at 50% 30%, #000 20%, transparent 85%);
+    mask-image: radial-gradient(900px 600px at 50% 30%, #000 20%, transparent 85%);
+  }
+  .wrap { position: relative; max-width: 1140px; margin: 0 auto; }
+  .top { display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px 14px; margin-bottom: 6px; }
+  h1 {
+    font-size: clamp(22px, 3vw, 30px); font-weight: 900; letter-spacing: 2px;
+    background: linear-gradient(95deg, #7df9ff, #b9a6ff 46%, #ff8fe6);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .lab-tag {
+    font: 800 10px/1 ui-monospace, "SFMono-Regular", Consolas, monospace; letter-spacing: 3px;
+    color: #06121a; background: linear-gradient(90deg, #4ff3ff, #9d8cff); padding: 5px 9px 4px;
+    clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+  }
+  .sub { color: #8d96c2; font-size: 12.5px; line-height: 1.65; margin-bottom: 18px; max-width: 760px; }
+  .sub b { color: #c7d2ff; font-weight: 700; }
+  .main { display: flex; gap: 24px; align-items: flex-start; }
+  .stagecol { flex: 0 0 auto; width: 386px; max-width: 100%; }
+  .phone {
+    position: relative; width: 100%; height: min(640px, 68vh); min-height: 500px;
+    border-radius: 28px; overflow: hidden; background: #0b0b18;
+    border: 1px solid rgba(140,170,255,.24);
+    box-shadow: 0 26px 74px rgba(0,0,0,.62), 0 0 0 5px rgba(9,11,26,.86), 0 0 46px rgba(84,130,255,.16);
+  }
+  .phone iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #0b0b18; }
+  .transport { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+  .btn {
+    font-family: inherit; cursor: pointer; border-radius: 12px; border: 1px solid transparent;
+    font-size: 14px; font-weight: 800; letter-spacing: .5px; padding: 10px 18px; color: #e8ecff;
+    background: rgba(255,255,255,.08); transition: transform .12s, box-shadow .16s, background .16s;
+  }
+  .btn:hover { transform: translateY(-1px); }
+  .btn:active { transform: scale(.97); }
+  .btn.primary {
+    color: #05111c; background: linear-gradient(120deg, #4ff3ff, #8f8bff 58%, #ff6be4);
+    box-shadow: 0 8px 24px rgba(79,200,255,.28);
+  }
+  .btn.primary.playing {
+    color: #d9e2ff; background: rgba(255,255,255,.07); border-color: rgba(140,170,255,.3);
+    box-shadow: none;
+  }
+  .now { font-size: 12.5px; color: #aab4df; flex: 1 1 auto; min-width: 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .now b { color: #7df9ff; font-weight: 800; }
+  .hint { margin-top: 8px; min-height: 18px; font-size: 12px; line-height: 1.55; color: #8b93be; }
+  .hint.playing { color: #7ef0c0; }
+  .side { flex: 1 1 440px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+  .card {
+    background: linear-gradient(180deg, rgba(20,24,54,.74), rgba(11,13,30,.76));
+    border: 1px solid rgba(140,170,255,.14); border-radius: 18px; padding: 13px 14px 15px;
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  }
+  .card-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+  .card-h span:first-child { font-size: 12px; font-weight: 800; letter-spacing: 2px; color: #9fa9d6; }
+  .dim { color: #6f78a6; font-size: 11px; letter-spacing: .4px; }
+  .variants { display: flex; flex-direction: column; gap: 7px; }
+  .vcard {
+    display: flex; align-items: center; gap: 11px; padding: 8px 10px; border-radius: 13px;
+    border: 1px solid rgba(140,170,255,.13); background: rgba(255,255,255,.028);
+    cursor: pointer; transition: border-color .16s, background .16s, transform .12s, box-shadow .16s;
+  }
+  .vcard:hover { border-color: rgba(125,249,255,.45); background: rgba(255,255,255,.045); }
+  .vcard:active { transform: scale(.992); }
+  .vcard.on {
+    border-color: rgba(79,243,255,.82);
+    background: linear-gradient(100deg, rgba(79,243,255,.15), rgba(157,140,255,.1) 62%, rgba(255,92,225,.07));
+    box-shadow: 0 0 0 1px rgba(79,243,255,.2), 0 10px 28px rgba(40,110,255,.2);
+  }
+  .vtag {
+    flex: 0 0 34px; width: 34px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center;
+    font: 800 13px/1 ui-monospace, "SFMono-Regular", Consolas, monospace; color: #aeb8e6;
+    background: rgba(255,255,255,.055); border: 1px solid rgba(255,255,255,.11);
+  }
+  .vcard.on .vtag { color: #05111c; background: linear-gradient(135deg, #4ff3ff, #9d8cff); border-color: transparent; }
+  .vicon { flex: 0 0 46px; width: 46px; height: 30px; color: #7e92ec; transition: color .16s; }
+  .vcard.on .vicon { color: #7df9ff; }
+  .vmeta { flex: 1 1 auto; min-width: 0; }
+  .vname { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 800; color: #eef2ff; letter-spacing: .3px; }
+  .vdesc { margin-top: 2px; font-size: 11.5px; line-height: 1.45; color: #8a93bf; }
+  .vbadge {
+    font-size: 10px; font-weight: 800; letter-spacing: .5px; padding: 1px 6px; border-radius: 6px;
+    color: #ffd166; background: rgba(255,209,102,.14); border: 1px solid rgba(255,209,102,.36);
+  }
+  .vbadge.cur { color: #9aa3cf; background: rgba(255,255,255,.05); border-color: rgba(255,255,255,.1); }
+  .chips { display: flex; flex-wrap: wrap; gap: 7px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; padding: 7px 11px; border-radius: 11px;
+    border: 1px solid rgba(140,170,255,.15); background: rgba(255,255,255,.032);
+    color: #b6c0ea; font-size: 13px; font-weight: 700; font-family: inherit; cursor: pointer;
+    transition: border-color .15s, background .15s, color .15s, transform .12s;
+  }
+  .chip:hover { border-color: rgba(125,249,255,.45); }
+  .chip:active { transform: scale(.96); }
+  .chip small { font: 800 10px/1 ui-monospace, monospace; color: #6f78a6; letter-spacing: .5px; }
+  .chip.on {
+    color: #fff; border-color: rgba(255,92,225,.72);
+    background: linear-gradient(120deg, rgba(255,92,225,.17), rgba(79,243,255,.11));
+    box-shadow: 0 0 16px rgba(255,92,225,.14);
+  }
+  .chip.on small { color: #ffc9f1; }
+  .boost-dot { width: 7px; height: 7px; border-radius: 50%; background: #5c6799; }
+  .chip.on .boost-dot { background: #ffd166; box-shadow: 0 0 8px rgba(255,209,102,.8); }
+  .adopt { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+  .adopt .btn { padding: 10px 20px; }
+  #adoptState { font-size: 12px; color: #8b93be; line-height: 1.5; }
+  #adoptState.ok { color: #7ef0c0; }
+  .foot { margin-top: 14px; font-size: 11.5px; color: #666f9c; line-height: 1.6; }
+  @media (max-width: 880px) {
+    body { padding: 16px 12px 36px; }
+    .main { flex-direction: column; align-items: center; }
+    .stagecol { width: 100%; max-width: 392px; }
+    .phone { height: 68vh; min-height: 500px; }
+    .side { width: 100%; flex: 1 1 auto; }
+    .now { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1>音谱试音室</h1>
+    <span class="lab-tag">SPECTRUM LAB</span>
+  </div>
+  <p class="sub">左边是真实游戏画面（音乐由引擎实时合成，音谱跟着真实鼓点/旋律律动）。<b>点选方案即可即时切换</b>，右侧「试听曲目」和「演奏强度」可以看它在不同主题、不同密度下的表现；满意后点「采用此方案」，正式游戏就会沿用。</p>
+
+  <div class="main">
+    <div class="stagecol">
+      <div class="phone">
+        <iframe id="game" src="index.html?debug=1" allow="autoplay; fullscreen" title="音谱实时预览"></iframe>
+      </div>
+      <div class="transport">
+        <button id="playBtn" class="btn primary" type="button">▶ 开始试听</button>
+        <span class="now" id="nowLabel"></span>
+      </div>
+      <div class="hint" id="hint">正在载入预览…</div>
+    </div>
+
+    <div class="side">
+      <section class="card">
+        <div class="card-h"><span>音谱方案</span><span class="dim">0 为当前线上版本 · A–E 为本次新做</span></div>
+        <div class="variants" id="variants"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-h"><span>试听曲目</span><span class="dim">不同主题 / 曲风 / 编曲密度</span></div>
+        <div class="chips" id="themes"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-h"><span>演奏强度</span><span class="dim">影响编曲层数与声部能量</span></div>
+        <div class="chips" id="boosts"></div>
+      </section>
+
+      <section class="card adopt">
+        <button id="adoptBtn" class="btn primary" type="button">采用此方案</button>
+        <span id="adoptState"></span>
+      </section>
+      <div class="foot">说明：本页只改动本地偏好（localStorage），不影响代码默认值；采用后直接打开正式页面即生效。若预览画面里的按钮没响应，请直接点击预览画面任意处启用声音。</div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var VARIANTS = [
+    { id: 0, tag: '0', name: '斜切刻度柱', desc: '现版：28 根斜切霓虹柱 + 峰值标尺 + 相位游标 + 故障重影',
+      icon: '<svg viewBox="0 0 46 30"><g fill="currentColor"><path d="M4 26V15l2-2h3v13z" opacity=".5"/><path d="M10 26V9l2-2h3v19z" opacity=".75"/><path d="M16 26V5l2-2h3v23z"/><path d="M22 26V10l2-2h3v18z" opacity=".85"/><path d="M28 26V14l2-2h3v14z" opacity=".65"/><path d="M34 26V18l2-2h3v10z" opacity=".45"/></g></svg>' },
+    { id: 1, tag: 'A', name: '霓虹均衡器', desc: '左右对称 LED 分段灯柱：中低频高、两侧高频，军鼓整排打亮，底鼓顶起中心',
+      icon: '<svg viewBox="0 0 46 30"><g fill="currentColor"><rect x="4" y="22" width="4" height="3" rx="1" opacity=".35"/><rect x="4" y="17" width="4" height="3" rx="1" opacity=".35"/><rect x="10" y="22" width="4" height="3" rx="1" opacity=".45"/><rect x="10" y="17" width="4" height="3" rx="1" opacity=".45"/><rect x="10" y="12" width="4" height="3" rx="1" opacity=".85"/><rect x="16" y="22" width="4" height="3" rx="1"/><rect x="16" y="17" width="4" height="3" rx="1"/><rect x="16" y="12" width="4" height="3" rx="1"/><rect x="16" y="7" width="4" height="3" rx="1"/><rect x="22" y="22" width="4" height="3" rx="1"/><rect x="22" y="17" width="4" height="3" rx="1"/><rect x="22" y="12" width="4" height="3" rx="1"/><rect x="22" y="7" width="4" height="3" rx="1"/><rect x="22" y="2" width="4" height="3" rx="1"/><rect x="28" y="22" width="4" height="3" rx="1" opacity=".85"/><rect x="28" y="17" width="4" height="3" rx="1"/><rect x="28" y="12" width="4" height="3" rx="1"/><rect x="28" y="7" width="4" height="3" rx="1"/><rect x="34" y="22" width="4" height="3" rx="1" opacity=".45"/><rect x="34" y="17" width="4" height="3" rx="1" opacity=".45"/></g></svg>' },
+    { id: 2, tag: 'B', name: '声浪山脊', desc: '合成波山形频谱：前后两层交错山峦 + 发光折线 + 渐变填充，小节扫光掠过',
+      icon: '<svg viewBox="0 0 46 30"><path d="M2 27l6-8 4 4 5-12 5 9 5-11 5 12 4-5 6 7v4H2z" fill="currentColor" opacity=".22"/><path d="M2 27l6-8 4 4 5-12 5 9 5-11 5 12 4-5 6 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>' },
+    { id: 3, tag: 'C', name: '频谱瀑布', desc: 'LED 点阵热力瀑布：横轴滚动记录最近约 2 秒的低/中/高频能量，右侧是最新一刻',
+      icon: '<svg viewBox="0 0 46 30"><g fill="currentColor"><rect x="5" y="22" width="4" height="4" opacity=".9"/><rect x="10" y="22" width="4" height="4" opacity=".7"/><rect x="10" y="17" width="4" height="4" opacity=".45"/><rect x="15" y="22" width="4" height="4" opacity=".85"/><rect x="15" y="17" width="4" height="4" opacity=".65"/><rect x="15" y="12" width="4" height="4" opacity=".4"/><rect x="20" y="17" width="4" height="4" opacity=".9"/><rect x="20" y="12" width="4" height="4" opacity=".55"/><rect x="25" y="22" width="4" height="4" opacity=".8"/><rect x="25" y="17" width="4" height="4" opacity=".7"/><rect x="25" y="7" width="4" height="4" opacity=".5"/><rect x="30" y="17" width="4" height="4" opacity=".9"/><rect x="30" y="12" width="4" height="4" opacity=".6"/><rect x="35" y="22" width="4" height="4" opacity=".75"/><rect x="35" y="17" width="4" height="4" opacity=".9"/><rect x="35" y="12" width="4" height="4" opacity=".7"/><rect x="35" y="7" width="4" height="4" opacity=".45"/></g></svg>' },
+    { id: 4, tag: 'D', name: '脉冲反应堆', desc: '半环放射声谱 + 中央能量核心：左右镜像扇形柱，底鼓触发扩散冲击波，蓄能时外环收拢',
+      icon: '<svg viewBox="0 0 46 30"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M23 27V10M18 27l-3-12M13 27l-6-8M28 27l3-12M33 27l6-8" opacity=".85"/></g><path d="M8 17a17 17 0 0 1 30 0" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".4"/><circle cx="23" cy="27" r="2.5" fill="currentColor"/></svg>' },
+    { id: 5, tag: 'E', name: '荧光示波器', desc: '示波波形 + 底部细频带：audio 波形余辉、军鼓错位故障重影，按小节相位的触发亮点',
+      icon: '<svg viewBox="0 0 46 30"><path d="M3 15c4-10 6 10 10 0s6 10 10 0 6 10 10 0 5-8 10-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><g fill="currentColor" opacity=".7"><rect x="6" y="24" width="2.4" height="4"/><rect x="11" y="22" width="2.4" height="6"/><rect x="16" y="25" width="2.4" height="3"/><rect x="21" y="23" width="2.4" height="5"/><rect x="26" y="26" width="2.4" height="2"/><rect x="31" y="23" width="2.4" height="5"/><rect x="36" y="25" width="2.4" height="3"/></g></svg>' }
+  ];
+  var THEMES = [
+    { key: 'star', name: '星夜', lv: 1 }, { key: 'neon', name: '霓虹', lv: 2 },
+    { key: 'lava', name: '熔岩', lv: 4 }, { key: 'aurora', name: '极光', lv: 6 },
+    { key: 'crystal', name: '晶棱', lv: 8 }, { key: 'tide', name: '潮汐', lv: 10 },
+    { key: 'bloom', name: '花岚', lv: 12 }, { key: 'sun', name: '炽日', lv: 14 },
+    { key: 'orbit', name: '星环', lv: 16 }, { key: 'abyss', name: '深渊', lv: 18 }
+  ];
+  var BOOSTS = [
+    { v: 0, name: '安静', desc: '稀疏前奏：只有铺底与轻镲' },
+    { v: 6, name: '标准', desc: '完整律动：鼓组 + 琶音' },
+    { v: 18, name: '高燃', desc: '满编制：热度和声 + 主旋律全开' }
+  ];
+
+  var frame = document.getElementById('game');
+  var playBtn = document.getElementById('playBtn');
+  var hintEl = document.getElementById('hint');
+  var nowLabel = document.getElementById('nowLabel');
+  var variantsEl = document.getElementById('variants');
+  var themesEl = document.getElementById('themes');
+  var boostsEl = document.getElementById('boosts');
+  var adoptBtn = document.getElementById('adoptBtn');
+  var adoptState = document.getElementById('adoptState');
+
+  var adopted = -1, hasAdopt = false;
+  try {
+    var rawSpec = localStorage.getItem('rolling_light_spec');
+    if (rawSpec !== null) {
+      var st0 = parseInt(rawSpec, 10);
+      if (st0 >= 0 && st0 <= 5) { adopted = st0; hasAdopt = true; }
+    }
+  } catch (e0) {}
+  var curV = hasAdopt ? adopted : 1;
+  var curLv = 2;
+  var curBoost = 6;
+  var inited = false;
+  var fallback = false;
+  var fallbackReload = false;
+
+  function api(fn) {
+    try {
+      var w = frame.contentWindow;
+      if (!w || !w.__viz || typeof w.__viz[fn] !== 'function') return null;
+      var args = Array.prototype.slice.call(arguments, 1);
+      var r = w.__viz[fn].apply(w.__viz, args);
+      return r === undefined ? null : r;
+    } catch (e) { return null; }
+  }
+  function variantById(id) {
+    for (var i = 0; i < VARIANTS.length; i++) if (VARIANTS[i].id === id) return VARIANTS[i];
+    return VARIANTS[0];
+  }
+  function themeByLv(lv) {
+    for (var i = 0; i < THEMES.length; i++) if (THEMES[i].lv === lv) return THEMES[i];
+    return THEMES[1];
+  }
+  function boostByVal(v) {
+    for (var i = 0; i < BOOSTS.length; i++) if (BOOSTS[i].v === v) return BOOSTS[i];
+    return BOOSTS[1];
+  }
+
+  function render() {
+    // 方案列表
+    var vh = '';
+    for (var i = 0; i < VARIANTS.length; i++) {
+      var v = VARIANTS[i];
+      var on = (v.id === curV) ? ' on' : '';
+      var badges = '';
+      if (hasAdopt && v.id === adopted) badges += '<span class="vbadge">采用中</span>';
+      if (v.id === 0) badges += '<span class="vbadge cur">现版</span>';
+      vh += '<div class="vcard' + on + '" data-v="' + v.id + '">' +
+        '<span class="vtag">' + v.tag + '</span>' +
+        '<span class="vicon">' + v.icon + '</span>' +
+        '<span class="vmeta"><span class="vname">' + v.name + badges + '</span>' +
+        '<span class="vdesc">' + v.desc + '</span></span></div>';
+    }
+    variantsEl.innerHTML = vh;
+    // 主题列表
+    var th = '';
+    for (var j = 0; j < THEMES.length; j++) {
+      var t = THEMES[j];
+      th += '<button type="button" class="chip' + (t.lv === curLv ? ' on' : '') + '" data-lv="' + t.lv + '">' +
+        t.name + '<small>LV' + t.lv + '</small></button>';
+    }
+    themesEl.innerHTML = th;
+    // 强度列表
+    var bh = '';
+    for (var k = 0; k < BOOSTS.length; k++) {
+      var b = BOOSTS[k];
+      bh += '<button type="button" class="chip' + (b.v === curBoost ? ' on' : '') + '" data-boost="' + b.v + '" title="' + b.desc + '">' +
+        '<span class="boost-dot"></span>' + b.name + '</button>';
+    }
+    boostsEl.innerHTML = bh;
+    // 当前文案
+    var cv = variantById(curV), ct = themeByLv(curLv);
+    nowLabel.innerHTML = '预览 <b>' + cv.tag + ' · ' + cv.name + '</b> / ' + ct.name;
+    if (hasAdopt) {
+      var av = variantById(adopted);
+      adoptState.textContent = '当前已采用：' + av.tag + ' · ' + av.name + '（正式游戏生效）';
+      adoptState.className = 'ok';
+    } else {
+      adoptState.textContent = '尚未采用方案，正式游戏默认仍为 0 现版。';
+      adoptState.className = '';
+    }
+    if (fallback) {
+      hintEl.textContent = '当前为降级预览模式：可切换方案查看，主题/强度需在同一来源下打开本页（如 http://127.0.0.1:8765/spec-lab.html）后实时切换。';
+      hintEl.className = 'hint';
+      playBtn.textContent = '▶ 开始试听';
+      playBtn.classList.remove('playing');
+    }
+  }
+
+  function refreshStatus() {
+    if (fallback) return;
+    var inf = api('auditionInfo');
+    if (!inf || !inf.run) return;
+    var on = !!(inf.playing && inf.ctx === 'running');
+    playBtn.textContent = on ? '⏸ 停止声音' : '▶ 开始试听';
+    if (on) {
+      playBtn.classList.add('playing');
+      hintEl.className = 'hint playing';
+      hintEl.textContent = '♪ 正在播放：真实合成音乐驱动音谱。点选方案 / 主题会立即切换。';
+    } else {
+      playBtn.classList.remove('playing');
+      hintEl.className = 'hint';
+      hintEl.textContent = inf.playing
+        ? '画面已实时运行；点「开始试听」或直接点击预览画面任意处启用声音。'
+        : '已停止声音；点「开始试听」重新播放。';
+    }
+  }
+
+  function initGame() {
+    if (inited) return;
+    inited = true;
+    var r = api('specVariant', curV);
+    if (r === null) {
+      fallback = true;
+      render();
+      return;
+    }
+    var inf = api('auditionStart', curLv, curBoost);
+    if (!inf) {
+      fallback = true;
+      render();
+      return;
+    }
+    fallback = false;
+    render();
+    refreshStatus();
+    setTimeout(refreshStatus, 500);
+  }
+
+  frame.addEventListener('load', function () {
+    if (fallbackReload) {
+      fallbackReload = false;
+      refreshStatus();
+      render();
+      return;
+    }
+    inited = false;
+    initGame();
+  });
+  setTimeout(function () { if (!inited) initGame(); }, 700);
+  setInterval(refreshStatus, 900);
+
+  function selectVariant(v) {
+    curV = v;
+    render();
+    if (fallback) {
+      fallbackReload = true;
+      frame.src = 'index.html?debug=1&spec=' + curV;
+      return;
+    }
+    if (api('specVariant', v) === null) {
+      fallback = true;
+      render();
+      return;
+    }
+    refreshStatus();
+  }
+  function selectLv(lv) {
+    curLv = lv;
+    render();
+    if (fallback) return;
+    if (!api('auditionSet', curLv, curBoost)) { fallback = true; render(); return; }
+    refreshStatus();
+  }
+  function selectBoost(b) {
+    curBoost = b;
+    render();
+    if (fallback) return;
+    if (!api('auditionSet', curLv, curBoost)) { fallback = true; render(); return; }
+    refreshStatus();
+  }
+
+  variantsEl.addEventListener('click', function (e) {
+    var el = e.target;
+    while (el && el !== variantsEl && !el.getAttribute('data-v')) el = el.parentNode;
+    if (!el || el === variantsEl) return;
+    var v = parseInt(el.getAttribute('data-v'), 10);
+    if (!isNaN(v)) selectVariant(v);
+  });
+  themesEl.addEventListener('click', function (e) {
+    var el = e.target;
+    while (el && el !== themesEl && !el.getAttribute('data-lv')) el = el.parentNode;
+    if (!el || el === themesEl) return;
+    var lv = parseInt(el.getAttribute('data-lv'), 10);
+    if (!isNaN(lv)) selectLv(lv);
+  });
+  boostsEl.addEventListener('click', function (e) {
+    var el = e.target;
+    while (el && el !== boostsEl && !el.getAttribute('data-boost')) el = el.parentNode;
+    if (!el || el === boostsEl) return;
+    var b = parseInt(el.getAttribute('data-boost'), 10);
+    if (!isNaN(b)) selectBoost(b);
+  });
+
+  playBtn.addEventListener('click', function () {
+    if (fallback) {
+      hintEl.textContent = '降级预览模式下请直接在预览画面里点击「开始」游玩。';
+      return;
+    }
+    var inf = api('auditionInfo');
+    if (!inf) return;
+    if (inf.playing && inf.ctx === 'running') {
+      api('auditionStop');
+    } else {
+      api('auditionPlay', curLv, curBoost);
+    }
+    setTimeout(refreshStatus, 160);
+    setTimeout(refreshStatus, 600);
+  });
+
+  adoptBtn.addEventListener('click', function () {
+    adopted = curV;
+    hasAdopt = true;
+    try { localStorage.setItem('rolling_light_spec', String(curV)); } catch (e2) {}
+    render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
