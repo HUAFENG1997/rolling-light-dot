@@ -1639,6 +1639,7 @@
     score = 0; elapsed = 0; spawnTimer = 0; speed = 150; shake = 0; flash = 0;
     level = 1; nearSoundTime = -1; themeKey = 'star';
     combo = 0; comboTimer = 0; maxCombo = 0; bonusScore = 0; popups = []; specPeak = [];
+    specOdMix = 0; iriWavePrev = null; iriWaveCur = null; iriSmooth = []; iriPeak = [];
     rushK = 0; rushActive = false; rushUiOn = false; rushUiTxt = '';
     energy = 0; overdriveTime = 0; diffTime = 0; baseAcc = 0; embers = []; emberAcc = 0;
     boostUiState = '';
@@ -2367,6 +2368,10 @@
   var aurKickSm = 0, aurBassSm = 0;
   var bgCache = { key: '', skyDirty: 0 };
   var specPeak = []; // 赛博节奏块峰值保持
+  // ---- 过载两段式音谱：普通时刻 = 原版赛博音谱，过载时刻 = 虹彩光丝（扫线相变切换） ----
+  var specOdMix = 0; // 0 原版赛博音谱 → 1 虹彩光丝（相变进度）
+  var iriWavePrev = null, iriWaveCur = null; // 虹彩波形双缓冲（余辉）
+  var iriSmooth = [], iriPeak = []; // 虹彩底部圆角微柱：平滑 / 峰值保持
   // 背景整层渲染目标：按主画布设备像素的一半渲染（光栅像素量 1/4），每帧再放大贴到主画布；
   // 背景都是柔光/渐变/波浪/星尘，放大后观感基本一致，但软件渲染环境下帧耗时直接砍掉一大半
   var bgLayer = { cv: null, ctx: null, w: 0, h: 0 };
@@ -3116,147 +3121,413 @@
 
     // ---- 全局音乐层：每个场景都叠这一层，负责"爽快"的卡点反馈 ----
     function musicOverlay() {
-      // 1) 底部赛博音谱：斜切霓虹柱 + 流动亮芯 + 悬浮峰值标尺 + 相位游标 + 故障重影
+      // 1) 底部音谱（两段式）：
+      //    普通时刻 = 原版赛博音谱（斜切霓虹柱 + 流动亮芯 + 悬浮峰值标尺 + 相位游标 + 故障重影，保持原样）
+      //    过载时刻 = 虹彩光丝（粉→紫→蓝→薄荷→青柠渐变丝带波形 + 余辉 + 军鼓重影 + 底部圆角微柱）
+      //    进入/退出过载时用白热竖扫线从左到右相变，退出时反向扫回原版
       if (vz) {
-        var n = qTier === 0 ? 20 : 28;
-        var lows = Math.min(1, k1 * 0.85 + bs * 0.6);
-        var mids = Math.min(1, ak * 0.65 + sk * 0.5 + lk * 0.32);
-        var highs = Math.min(1, hk * 0.9 + bk * 0.4);
-        var cw = w / n;
         var specBase = h - safeB - 4;
         var specMax = Math.min(h * 0.125, 104);
         var panelH = specMax + 24;
         var topY = specBase - panelH;
         var panelBot = specBase + 5;
-        c.save();
-        // 底板：上透下实的深色玻璃，让霓虹柱发光但不糊住操作区
-        var pg = c.createLinearGradient(0, topY, 0, panelBot);
-        pg.addColorStop(0, 'rgba(5,7,22,0)');
-        pg.addColorStop(0.28, 'rgba(5,7,22,0.58)');
-        pg.addColorStop(1, 'rgba(3,4,13,0.94)');
-        c.fillStyle = pg;
-        c.fillRect(0, topY, w, panelH + 5);
-        // 顶部斜切机甲框 + 随底鼓拉长的能量梁
-        c.strokeStyle = css(pal.obsA, 0.34 + k1 * 0.3);
-        c.lineWidth = 1.4;
-        c.beginPath();
-        c.moveTo(0, topY + 13); c.lineTo(13, topY); c.lineTo(w - 13, topY); c.lineTo(w, topY + 13);
-        c.stroke();
-        c.fillStyle = css(pal.star, 0.62 + k1 * 0.3);
-        c.fillRect(w * (0.5 - 0.1 - k1 * 0.06), topY, w * (0.2 + k1 * 0.12), 1.6);
-        c.fillStyle = css(pal.obsB, 0.55 + sk * 0.3);
-        c.fillRect(w * 0.06, topY - 4, w * 0.1, 1.2);
-        c.fillRect(w * 0.84, topY - 4, w * 0.1, 1.2);
-        // 面板竖向刻度网格（很淡，仪表盘氛围）
-        c.fillStyle = css(pal.star, 0.05 + ek * 0.03);
-        for (var gx = 1; gx < 8; gx++) c.fillRect(w * gx / 8, topY + 4, 1, panelH - 8);
 
-        // 竖向渐变：柱底实、柱顶透亮；撞色渐变用于点缀列
-        var gMain = c.createLinearGradient(0, specBase, 0, specBase - specMax);
-        gMain.addColorStop(0, css(pal.obsA, 0.95));
-        gMain.addColorStop(0.55, css(pal.obsA, 0.62));
-        gMain.addColorStop(1, css(pal.star, 0.86));
-        var gAlt = c.createLinearGradient(0, specBase, 0, specBase - specMax);
-        gAlt.addColorStop(0, css(pal.obsB, 0.95));
-        gAlt.addColorStop(0.55, css(pal.obsB, 0.62));
-        gAlt.addColorStop(1, css(pal.star, 0.86));
-
-        c.globalCompositeOperation = 'lighter';
-        var beatIdx = Math.floor(time * 9);
-        var glitchCol = (qTier > 0 && !reduceMotion && (sk > 0.18 || k1 > 0.58)) ? ((beatIdx * 5 + 3) % n) : -1;
-        var pkX = (vz.step >= 0 && vz.phase != null) ? (((vz.step % 16) + vz.phase) / 16) * w : -1;
-        for (var i = 0; i < n; i++) {
-          var p = Math.abs((i + 0.5) / n * 2 - 1);
-          var wob = 0.5 + 0.5 * Math.sin(ft * 5.6 + i * 1.31 + i * i * 0.37);
-          var rawBand = (1 - p) * (lows * 0.94 + mids * 0.42) + p * (highs * 0.88 + mids * 0.48);
-          // 待机微光 + 拍点脉冲：即使前奏只有铺底/轻踩镲，音谱也有呼吸和律动，不会趴在底边
-          var idle = 0.2 + 0.09 * Math.sin(ft * 2.2 + i * 0.71 + Math.floor(i / 3) * 1.3) + 0.05 * Math.sin(ft * 3.7 + i * 1.9);
-          var band = Math.max(0, Math.min(1.25, rawBand + Math.max(0, idle) + beat * 0.36));
-          var kickBoost = Math.max(0, k1 - p * 0.45) * 0.42;
-          var hgt = (11 + (band * wob * 1.05 + band * 0.45 + ek * 0.3 + kickBoost * wob * 1.05) * 60) * (0.74 + 0.38 * rnd(i * 3.7));
-          if (hgt > specMax) hgt = specMax;
-          // 峰值保持：到顶后缓慢回落
-          var pk = specPeak[i] || 0;
-          if (hgt >= pk) pk = hgt; else pk = Math.max(0, pk - (16 + 36 * ek + 22 * k1) * sdt);
-          specPeak[i] = pk;
-          var bw = Math.max(3, cw - 3.2);
-          var bx = i * cw + (cw - bw) / 2;
-          var isAlt = (i % 5 === 2) || (i % 9 === 4);
-          if (i === glitchCol) bx += (rnd(beatIdx * 3.1 + i) - 0.5) * (4 + 5 * Math.max(sk, k1));
-          var cut = Math.min(bw * 0.46, 3.6);
-          // 未点亮柱槽（仪表量程感）
-          c.fillStyle = 'rgba(150,180,255,0.055)';
-          c.fillRect(bx, specBase - specMax, bw, specMax);
-          // 柱体霓虹溢光：比柱身略宽一圈的同色辉光，暗底上更有"灯管发光"感
-          c.fillStyle = css(isAlt ? pal.obsB : pal.obsA, 0.085 + band * 0.11 + k1 * 0.04);
-          c.fillRect(bx - 2.4, specBase - hgt - 1.5, bw + 4.8, hgt + 1.5);
-          // 柱体：顶部斜切一角
-          c.fillStyle = isAlt ? gAlt : gMain;
+        // ---- 原版赛博音谱（内容与 44a871c 原始实现一致，仅收进独立函数便于两段式合成） ----
+        function drawCyberSpec() {
+          var n = qTier === 0 ? 20 : 28;
+          var lows = Math.min(1, k1 * 0.85 + bs * 0.6);
+          var mids = Math.min(1, ak * 0.65 + sk * 0.5 + lk * 0.32);
+          var highs = Math.min(1, hk * 0.9 + bk * 0.4);
+          var cw = w / n;
+          c.save();
+          // 底板：上透下实的深色玻璃，让霓虹柱发光但不糊住操作区
+          var pg = c.createLinearGradient(0, topY, 0, panelBot);
+          pg.addColorStop(0, 'rgba(5,7,22,0)');
+          pg.addColorStop(0.28, 'rgba(5,7,22,0.58)');
+          pg.addColorStop(1, 'rgba(3,4,13,0.94)');
+          c.fillStyle = pg;
+          c.fillRect(0, topY, w, panelH + 5);
+          // 顶部斜切机甲框 + 随底鼓拉长的能量梁
+          c.strokeStyle = css(pal.obsA, 0.34 + k1 * 0.3);
+          c.lineWidth = 1.4;
           c.beginPath();
-          c.moveTo(bx, specBase);
-          c.lineTo(bx, specBase - hgt + cut);
-          c.lineTo(bx + cut, specBase - hgt);
-          c.lineTo(bx + bw, specBase - hgt);
-          c.lineTo(bx + bw, specBase);
+          c.moveTo(0, topY + 13); c.lineTo(13, topY); c.lineTo(w - 13, topY); c.lineTo(w, topY + 13);
+          c.stroke();
+          c.fillStyle = css(pal.star, 0.62 + k1 * 0.3);
+          c.fillRect(w * (0.5 - 0.1 - k1 * 0.06), topY, w * (0.2 + k1 * 0.12), 1.6);
+          c.fillStyle = css(pal.obsB, 0.55 + sk * 0.3);
+          c.fillRect(w * 0.06, topY - 4, w * 0.1, 1.2);
+          c.fillRect(w * 0.84, topY - 4, w * 0.1, 1.2);
+          // 面板竖向刻度网格（很淡，仪表盘氛围）
+          c.fillStyle = css(pal.star, 0.05 + ek * 0.03);
+          for (var gx = 1; gx < 8; gx++) c.fillRect(w * gx / 8, topY + 4, 1, panelH - 8);
+
+          // 竖向渐变：柱底实、柱顶透亮；撞色渐变用于点缀列
+          var gMain = c.createLinearGradient(0, specBase, 0, specBase - specMax);
+          gMain.addColorStop(0, css(pal.obsA, 0.95));
+          gMain.addColorStop(0.55, css(pal.obsA, 0.62));
+          gMain.addColorStop(1, css(pal.star, 0.86));
+          var gAlt = c.createLinearGradient(0, specBase, 0, specBase - specMax);
+          gAlt.addColorStop(0, css(pal.obsB, 0.95));
+          gAlt.addColorStop(0.55, css(pal.obsB, 0.62));
+          gAlt.addColorStop(1, css(pal.star, 0.86));
+
+          c.globalCompositeOperation = 'lighter';
+          var beatIdx = Math.floor(time * 9);
+          var glitchCol = (qTier > 0 && !reduceMotion && (sk > 0.18 || k1 > 0.58)) ? ((beatIdx * 5 + 3) % n) : -1;
+          var pkX = (vz.step >= 0 && vz.phase != null) ? (((vz.step % 16) + vz.phase) / 16) * w : -1;
+          for (var i = 0; i < n; i++) {
+            var p = Math.abs((i + 0.5) / n * 2 - 1);
+            var wob = 0.5 + 0.5 * Math.sin(ft * 5.6 + i * 1.31 + i * i * 0.37);
+            var rawBand = (1 - p) * (lows * 0.94 + mids * 0.42) + p * (highs * 0.88 + mids * 0.48);
+            // 待机微光 + 拍点脉冲：即使前奏只有铺底/轻踩镲，音谱也有呼吸和律动，不会趴在底边
+            var idle = 0.2 + 0.09 * Math.sin(ft * 2.2 + i * 0.71 + Math.floor(i / 3) * 1.3) + 0.05 * Math.sin(ft * 3.7 + i * 1.9);
+            var band = Math.max(0, Math.min(1.25, rawBand + Math.max(0, idle) + beat * 0.36));
+            var kickBoost = Math.max(0, k1 - p * 0.45) * 0.42;
+            var hgt = (11 + (band * wob * 1.05 + band * 0.45 + ek * 0.3 + kickBoost * wob * 1.05) * 60) * (0.74 + 0.38 * rnd(i * 3.7));
+            if (hgt > specMax) hgt = specMax;
+            // 峰值保持：到顶后缓慢回落
+            var pk = specPeak[i] || 0;
+            if (hgt >= pk) pk = hgt; else pk = Math.max(0, pk - (16 + 36 * ek + 22 * k1) * sdt);
+            specPeak[i] = pk;
+            var bw = Math.max(3, cw - 3.2);
+            var bx = i * cw + (cw - bw) / 2;
+            var isAlt = (i % 5 === 2) || (i % 9 === 4);
+            if (i === glitchCol) bx += (rnd(beatIdx * 3.1 + i) - 0.5) * (4 + 5 * Math.max(sk, k1));
+            var cut = Math.min(bw * 0.46, 3.6);
+            // 未点亮柱槽（仪表量程感）
+            c.fillStyle = 'rgba(150,180,255,0.055)';
+            c.fillRect(bx, specBase - specMax, bw, specMax);
+            // 柱体霓虹溢光：比柱身略宽一圈的同色辉光，暗底上更有"灯管发光"感
+            c.fillStyle = css(isAlt ? pal.obsB : pal.obsA, 0.085 + band * 0.11 + k1 * 0.04);
+            c.fillRect(bx - 2.4, specBase - hgt - 1.5, bw + 4.8, hgt + 1.5);
+            // 柱体：顶部斜切一角
+            c.fillStyle = isAlt ? gAlt : gMain;
+            c.beginPath();
+            c.moveTo(bx, specBase);
+            c.lineTo(bx, specBase - hgt + cut);
+            c.lineTo(bx + cut, specBase - hgt);
+            c.lineTo(bx + bw, specBase - hgt);
+            c.lineTo(bx + bw, specBase);
+            c.closePath();
+            c.fill();
+            // 流动亮芯：柱体中央一条白热丝，越高越亮
+            var coreH = Math.max(0, hgt - 3);
+            if (coreH > 1) {
+              c.fillStyle = css(pal.star, 0.34 + band * 0.34 + k1 * 0.16);
+              c.fillRect(bx + bw * 0.38, specBase - hgt + 1.5, Math.max(1.2, bw * 0.24), coreH);
+            }
+            // 顶部亮帽
+            c.fillStyle = css(pal.star, 0.86 + 0.14 * wob);
+            c.fillRect(bx + cut, specBase - hgt - 1.1, bw - cut, 2.1);
+            // 峰值标尺：双翼悬浮块 + 撞色缺口
+            if (pk > 3.4) {
+              var pky = specBase - pk - 3.6;
+              var segW = Math.max(2.2, bw * 0.32);
+              c.fillStyle = css(pal.star, 0.88);
+              c.fillRect(bx - 1.2, pky, segW + 1.2, 2);
+              c.fillRect(bx + bw - segW, pky, segW + 1.2, 2);
+              c.fillStyle = css(isAlt ? pal.obsA : pal.obsB, 0.95);
+              c.fillRect(bx + bw * 0.42, pky, Math.max(1.4, bw * 0.16), 2);
+            }
+            // 故障重影：错位的撞色短条（随军鼓/底鼓）
+            if (i === glitchCol) {
+              c.fillStyle = css(pal.obsB, 0.45 + 0.4 * Math.max(sk, k1));
+              c.fillRect(bx - 3 - sk * 4, specBase - hgt * (0.55 + 0.2 * rnd(i)), bw, 2.4);
+              c.fillStyle = css(pal.star, 0.4 + 0.35 * sk);
+              c.fillRect(bx + 3 + sk * 3, specBase - hgt * (0.78 + 0.14 * rnd(i * 2.1)), bw, 2);
+            }
+            // 柱脚灯珠
+            c.fillStyle = css(i % 2 ? pal.obsB : pal.obsA, 0.5 + hk * 0.4);
+            c.fillRect(bx, specBase - 2, bw, 2.2);
+          }
+          // 基线双轨 + 相位游标（沿分析窗从左扫到右）
+          c.fillStyle = css(pal.obsA, 0.45 + k1 * 0.32);
+          c.fillRect(0, specBase, w, 1.4);
+          c.fillStyle = css(pal.star, 0.2 + ek * 0.2);
+          c.fillRect(0, specBase + 3.4, w, 0.8);
+          if (pkX >= 0) {
+            c.fillStyle = css(pal.star, 0.16 + 0.12 * k1);
+            c.fillRect(pkX - 0.8, topY + 4, 1.6, panelH - 6);
+            c.fillStyle = css(pal.star, 0.9);
+            c.beginPath(); c.moveTo(pkX, specBase - 4.6); c.lineTo(pkX + 4, specBase + 1); c.lineTo(pkX, specBase + 6.6); c.lineTo(pkX - 4, specBase + 1); c.closePath(); c.fill();
+            c.fillStyle = css(pal.obsB, 0.9);
+            c.beginPath(); c.arc(pkX, specBase + 1, 1.8, 0, TAU); c.fill();
+          }
+          // 面板底沿灯带
+          c.fillStyle = css(pal.obsB, 0.4 + sk * 0.3);
+          c.fillRect(w * 0.3, panelBot - 2.6, w * 0.4, 1.4);
+          // 扫描线：缓慢上扫过面板
+          var scanY = topY + ((ft * 0.42) % 1) * panelH;
+          c.fillStyle = css(pal.star, 0.1 + ek * 0.12);
+          c.fillRect(0, scanY, w, 1.4);
+          // 军鼓故障闪条
+          if (sk > 0.22) {
+            var gy = topY + panelH * (0.16 + 0.66 * rnd(Math.floor(time * 16) * 3.3));
+            c.fillStyle = css(pal.obsB, (sk - 0.22) * 0.55);
+            c.fillRect(w * 0.03, gy, w * 0.94, 2.4);
+          }
+          c.restore();
+        }
+
+        // ---- 过载时刻：虹彩光丝（沿用底部同一区域与同一基线，不额外叠悬浮卡片） ----
+        function specRR(x, y, rw, rh, r) {
+          if (rw <= 0.01 || rh <= 0.01) return;
+          r = Math.min(r, rw / 2, rh / 2);
+          c.beginPath();
+          c.moveTo(x + r, y);
+          c.lineTo(x + rw - r, y);
+          c.quadraticCurveTo(x + rw, y, x + rw, y + r);
+          c.lineTo(x + rw, y + rh - r);
+          c.quadraticCurveTo(x + rw, y + rh, x + rw - r, y + rh);
+          c.lineTo(x + r, y + rh);
+          c.quadraticCurveTo(x, y + rh, x, y + rh - r);
+          c.lineTo(x, y + r);
+          c.quadraticCurveTo(x, y, x + r, y);
           c.closePath();
+        }
+        function drawIriSpec() {
+          var u = 0.78; // 固定强度：与原版一致，不随 LV 改变构图层级
+          var X0 = 10, X1 = w - 10;
+          var baseY = specBase;
+          var stripH = Math.max(13, Math.round(specMax * 0.22));
+          var stripBase = baseY;
+          var stripTop = stripBase - stripH;
+          var waveTop = topY + 14;
+          var waveBot = stripTop - 8;
+          var waveMid = (waveTop + waveBot) / 2;
+          var waveAmp = Math.max(8, (waveBot - waveTop) / 2);
+          var lows = Math.min(1, k1 * 0.88 + bs * 0.72);
+          var mids = Math.min(1, ak * 0.62 + lk * 0.38 + sk * 0.26);
+          var highs = Math.min(1, hk * 0.92 + bk * 0.42);
+          var idleT = ft;
+          var glow = 0.45 + 0.55 * u;
+
+          c.save();
+          // 底板：与原版同一深色玻璃区域，过渡时左右两段无缝衔接
+          var pgI = c.createLinearGradient(0, topY, 0, panelBot);
+          pgI.addColorStop(0, 'rgba(5,7,22,0)');
+          pgI.addColorStop(0.28, 'rgba(5,7,22,0.58)');
+          pgI.addColorStop(1, 'rgba(3,4,13,0.94)');
+          c.fillStyle = pgI;
+          c.fillRect(0, topY, w, panelH + 5);
+
+          // 虹彩主渐变：粉→紫→蓝→薄荷→青柠
+          var gIri = c.createLinearGradient(X0, 0, X1, 0);
+          gIri.addColorStop(0, '#FF7AD9');
+          gIri.addColorStop(0.28, '#C08BFF');
+          gIri.addColorStop(0.52, '#6FB6FF');
+          gIri.addColorStop(0.76, '#4DF0E0');
+          gIri.addColorStop(1, '#B9FF66');
+
+          // 顶部斜切机甲框同步换成虹彩描边 + 随底鼓拉长的亮梁
+          c.strokeStyle = gIri;
+          c.globalAlpha = 0.55 + k1 * 0.32;
+          c.lineWidth = 1.4;
+          c.beginPath();
+          c.moveTo(0, topY + 13); c.lineTo(13, topY); c.lineTo(w - 13, topY); c.lineTo(w, topY + 13);
+          c.stroke();
+          c.globalAlpha = 1;
+          c.fillStyle = 'rgba(255,255,255,' + (0.66 + k1 * 0.28).toFixed(3) + ')';
+          c.fillRect(w * (0.5 - 0.1 - k1 * 0.06), topY, w * (0.2 + k1 * 0.12), 1.6);
+          c.fillStyle = 'rgba(192,139,255,' + (0.55 + sk * 0.3).toFixed(3) + ')';
+          c.fillRect(w * 0.06, topY - 4, w * 0.1, 1.2);
+          c.fillRect(w * 0.84, topY - 4, w * 0.1, 1.2);
+          // 极淡竖向刻度网格（与普通段同一仪表盘骨架）
+          c.fillStyle = 'rgba(255,255,255,' + (0.04 + ek * 0.03).toFixed(3) + ')';
+          for (var gx2 = 1; gx2 < 8; gx2++) c.fillRect(w * gx2 / 8, topY + 4, 1, panelH - 8);
+
+          c.globalCompositeOperation = 'lighter';
+
+          // ---- 丝带波形 ----
+          var NP = 72;
+          var wave = iriWaveCur;
+          if (!wave || wave.length !== NP * 2) {
+            wave = [];
+            for (var wz = 0; wz < NP * 2; wz++) wave.push(0);
+          }
+          var ampScale = (0.66 + 0.34 * u) * (0.78 + Math.min(0.95, bs * 0.42 + k1 * 0.46 + lk * 0.14)) + beat * (0.06 + 0.10 * u) + 0.10;
+          if (reduceMotion) ampScale = 0.62;
+          var ph = idleT * (0.72 + 0.38 * u);
+          var tSec = Math.floor(time * 15);
+          var g1 = Math.sin(tSec * 1.7) * 0.6, g2 = Math.sin(tSec * 2.9 + 1.3) * 0.6;
+          var det = 0.4 + 0.6 * u;
+          for (var i2 = 0; i2 < NP; i2++) {
+            var uu = i2 / (NP - 1);
+            var a2 = uu * Math.PI * 2;
+            var v = Math.sin(a2 * 2 + ph * 3.1 + 0.4) * (0.3 + bs * 0.36)
+                  + Math.sin(a2 * 5 - ph * 4.3) * (0.15 + ak * 0.28 + hk * 0.12) * det
+                  + Math.sin(a2 * 9 + ph * 6.1) * (0.05 + sk * 0.2 + hk * 0.1) * (0.35 + 0.65 * u)
+                  + Math.sin(a2 * 1 - ph * 1.5) * (0.17 + k1 * 0.5)
+                  + Math.sin(a2 * 3 + ph * 2.2) * (0.07 + lk * 0.16) * (0.5 + 0.5 * u);
+            if (reduceMotion) v = Math.sin(a2 * 2 + 0.4) * 0.3 + Math.sin(a2 * 5) * 0.16 + Math.sin(a2) * 0.17;
+            var spk = 0;
+            if (sk > 0.24 && !reduceMotion) {
+              var d1 = uu - (0.24 + 0.12 * g1), d2 = uu - (0.64 + 0.12 * g2);
+              if (d1 < 0.055 && d1 > -0.055) spk += (1 - Math.abs(d1) / 0.055) * sk * 0.95 * (0.45 + 0.55 * u);
+              if (d2 < 0.045 && d2 > -0.045) spk -= (1 - Math.abs(d2) / 0.045) * sk * 0.8 * (0.45 + 0.55 * u);
+            }
+            var yv = v * ampScale + spk;
+            // 软限幅：接近天花板时平滑压缩，避免峰值被硬切成平顶
+            if (yv > 0.82) yv = 0.82 + 0.26 * Math.tanh((yv - 0.82) / 0.26);
+            else if (yv < -0.82) yv = -0.82 - 0.26 * Math.tanh((-yv - 0.82) / 0.26);
+            var y2 = waveMid - clamp(yv, -1.08, 1.08) * waveAmp * 0.96;
+            wave[i2 * 2] = X0 + uu * (X1 - X0);
+            wave[i2 * 2 + 1] = y2;
+          }
+          function traceWaveIri(wv) {
+            c.beginPath();
+            c.moveTo(wv[0], wv[1]);
+            for (var wi = 1; wi < NP; wi++) c.lineTo(wv[wi * 2], wv[wi * 2 + 1]);
+          }
+
+          // 波形下方丝带填充
+          c.save();
+          c.beginPath();
+          c.moveTo(wave[0], waveBot);
+          c.lineTo(wave[0], wave[1]);
+          for (var wf = 1; wf < NP; wf++) c.lineTo(wave[wf * 2], wave[wf * 2 + 1]);
+          c.lineTo(wave[(NP - 1) * 2], waveBot);
+          c.closePath();
+          var gFill = c.createLinearGradient(0, waveTop, 0, waveBot);
+          gFill.addColorStop(0, 'rgba(200,160,255,0)');
+          gFill.addColorStop(0.35, 'rgba(190,150,255,0.16)');
+          gFill.addColorStop(1, 'rgba(120,220,255,0.04)');
+          c.fillStyle = gFill;
           c.fill();
-          // 流动亮芯：柱体中央一条白热丝，越高越亮
-          var coreH = Math.max(0, hgt - 3);
-          if (coreH > 1) {
-            c.fillStyle = css(pal.star, 0.34 + band * 0.34 + k1 * 0.16);
-            c.fillRect(bx + bw * 0.38, specBase - hgt + 1.5, Math.max(1.2, bw * 0.24), coreH);
+          c.restore();
+
+          c.lineJoin = 'round'; c.lineCap = 'round';
+          // 余辉
+          if (iriWavePrev && iriWavePrev.length === wave.length) {
+            c.strokeStyle = gIri;
+            c.globalAlpha = 0.22;
+            c.lineWidth = 2;
+            traceWaveIri(iriWavePrev);
+            c.stroke();
+            c.globalAlpha = 1;
           }
-          // 顶部亮帽
-          c.fillStyle = css(pal.star, 0.86 + 0.14 * wob);
-          c.fillRect(bx + cut, specBase - hgt - 1.1, bw - cut, 2.1);
-          // 峰值标尺：双翼悬浮块 + 撞色缺口
-          if (pk > 3.4) {
-            var pky = specBase - pk - 3.6;
-            var segW = Math.max(2.2, bw * 0.32);
-            c.fillStyle = css(pal.star, 0.88);
-            c.fillRect(bx - 1.2, pky, segW + 1.2, 2);
-            c.fillRect(bx + bw - segW, pky, segW + 1.2, 2);
-            c.fillStyle = css(isAlt ? pal.obsA : pal.obsB, 0.95);
-            c.fillRect(bx + bw * 0.42, pky, Math.max(1.4, bw * 0.16), 2);
+          // 军鼓故障重影（粉/青错位）
+          if (sk > 0.28 && !reduceMotion) {
+            var dxg = 1.5 + sk * 3.5;
+            c.strokeStyle = 'rgba(255,122,217,' + ((0.22 + 0.36 * sk) * (0.4 + 0.6 * u)).toFixed(3) + ')';
+            c.lineWidth = 1.8;
+            c.save(); c.translate(dxg, 0); traceWaveIri(wave); c.stroke(); c.restore();
+            c.strokeStyle = 'rgba(77,240,224,' + ((0.22 + 0.3 * sk) * (0.4 + 0.6 * u)).toFixed(3) + ')';
+            c.save(); c.translate(-dxg, 0); traceWaveIri(wave); c.stroke(); c.restore();
           }
-          // 故障重影：错位的撞色短条（随军鼓/底鼓）
-          if (i === glitchCol) {
-            c.fillStyle = css(pal.obsB, 0.45 + 0.4 * Math.max(sk, k1));
-            c.fillRect(bx - 3 - sk * 4, specBase - hgt * (0.55 + 0.2 * rnd(i)), bw, 2.4);
-            c.fillStyle = css(pal.star, 0.4 + 0.35 * sk);
-            c.fillRect(bx + 3 + sk * 3, specBase - hgt * (0.78 + 0.14 * rnd(i * 2.1)), bw, 2);
+          // 外发光 / 主线 / 白热芯线
+          c.globalAlpha = Math.min(1, (0.24 + ek * 0.1) * glow + 0.12);
+          c.strokeStyle = gIri;
+          c.lineWidth = 7 + 3 * u;
+          traceWaveIri(wave); c.stroke();
+          c.globalAlpha = Math.min(1, (0.66 + k1 * 0.24) * (0.72 + 0.28 * u + 0.14));
+          c.lineWidth = 2.6 + 1.0 * u;
+          traceWaveIri(wave); c.stroke();
+          c.globalAlpha = 0.74 + 0.2 * u;
+          c.strokeStyle = 'rgba(255,255,255,0.92)';
+          c.lineWidth = 1.1 + 0.25 * u;
+          traceWaveIri(wave); c.stroke();
+          // 小节拍点触发亮点（相位与场景扫光一致）
+          if (!reduceMotion && vz.step >= 0) {
+            var tp = ((((vz.step % 16) + (vz.phase || 0)) / 16) % 1 + 1) % 1;
+            var ti2 = Math.round(tp * (NP - 1));
+            var tx = wave[ti2 * 2], ty = wave[ti2 * 2 + 1];
+            c.globalAlpha = 1;
+            c.fillStyle = 'rgba(255,255,255,' + (0.10 + 0.10 * u).toFixed(3) + ')';
+            c.fillRect(tx - 0.7, waveTop, 1.4, waveBot - waveTop);
+            var tgR = 7 + 5 * u;
+            var tg = c.createRadialGradient(tx, ty, 0, tx, ty, tgR);
+            tg.addColorStop(0, 'rgba(255,255,255,0.9)');
+            tg.addColorStop(0.4, 'rgba(190,150,255,0.45)');
+            tg.addColorStop(1, 'rgba(190,150,255,0)');
+            c.fillStyle = tg;
+            c.beginPath(); c.arc(tx, ty, tgR, 0, TAU); c.fill();
+            c.fillStyle = 'rgba(255,255,255,0.97)';
+            c.beginPath(); c.arc(tx, ty, 1.4 + 0.9 * u, 0, TAU); c.fill();
           }
-          // 柱脚灯珠
-          c.fillStyle = css(i % 2 ? pal.obsB : pal.obsA, 0.5 + hk * 0.4);
-          c.fillRect(bx, specBase - 2, bw, 2.2);
+          var waveOld = iriWavePrev;
+          iriWavePrev = wave;
+          iriWaveCur = waveOld;
+
+          // ---- 底部圆角微柱 ----
+          var FN = 26;
+          var fw = X1 - X0, fcw = fw / FN;
+          var fbw = Math.max(2, Math.min(8, fcw * 0.58));
+          c.globalAlpha = 1;
+          for (var fi = 0; fi < FN; fi++) {
+            var q = fi / (FN - 1);
+            var wLo = Math.pow(1 - q, 1.35), wHi = Math.pow(q, 1.55), wMi = Math.sin(q * Math.PI);
+            var idle2 = (0.1 + 0.07 * Math.sin(idleT * 2.3 + fi * 0.55) + 0.04 * Math.sin(idleT * 3.7 - fi * 0.9)) * (0.55 + 0.45 * u);
+            var lvl2;
+            if (reduceMotion) lvl2 = (lows * wLo + mids * wMi * 0.7 + highs * wHi) * 0.6 + Math.max(0, idle2);
+            else lvl2 = (lows * wLo * 1.06 + mids * wMi * 0.7 + highs * wHi * 1.06) + Math.max(0, idle2) + beat * (0.06 + 0.12 * u) + k1 * (0.1 + 0.22 * wLo) * (0.6 + 0.4 * u) + 0.06;
+            lvl2 = clamp(lvl2, 0, 1.14);
+            var sm2 = iriSmooth[fi] || 0;
+            sm2 += (lvl2 - sm2) * (1 - Math.exp(-sdt * (lvl2 > sm2 ? 26 : 9) * 0.9));
+            if (Math.abs(lvl2 - sm2) < 0.004) sm2 = lvl2;
+            iriSmooth[fi] = sm2;
+            var bh2 = 1.5 + sm2 * (stripH - 4);
+            var bx2 = X0 + fi * fcw + (fcw - fbw) / 2;
+            specRR(bx2, stripBase - bh2, fbw, bh2, Math.min(fbw / 2, bh2 / 2));
+            c.fillStyle = gIri;
+            c.fill();
+            var pkf = iriPeak[fi] || 0;
+            if (sm2 >= pkf) pkf = sm2; else pkf = Math.max(0, pkf - sdt * (0.5 + 0.3 * ek) * 0.95);
+            iriPeak[fi] = pkf;
+            if (pkf > 0.08) {
+              var pky2 = stripBase - 3.5 - pkf * (stripH - 4);
+              c.fillStyle = 'rgba(255,255,255,' + (0.5 + 0.36 * u).toFixed(3) + ')';
+              specRR(bx2, pky2, fbw, 1.5, 0.75);
+              c.fill();
+            }
+          }
+          // 微柱基线
+          c.fillStyle = 'rgba(255,255,255,' + (0.16 + 0.12 * u).toFixed(3) + ')';
+          c.fillRect(X0, stripBase + 0.5, X1 - X0, 1);
+          c.restore();
         }
-        // 基线双轨 + 相位游标（沿分析窗从左扫到右）
-        c.fillStyle = css(pal.obsA, 0.45 + k1 * 0.32);
-        c.fillRect(0, specBase, w, 1.4);
-        c.fillStyle = css(pal.star, 0.2 + ek * 0.2);
-        c.fillRect(0, specBase + 3.4, w, 0.8);
-        if (pkX >= 0) {
-          c.fillStyle = css(pal.star, 0.16 + 0.12 * k1);
-          c.fillRect(pkX - 0.8, topY + 4, 1.6, panelH - 6);
-          c.fillStyle = css(pal.star, 0.9);
-          c.beginPath(); c.moveTo(pkX, specBase - 4.6); c.lineTo(pkX + 4, specBase + 1); c.lineTo(pkX, specBase + 6.6); c.lineTo(pkX - 4, specBase + 1); c.closePath(); c.fill();
-          c.fillStyle = css(pal.obsB, 0.9);
-          c.beginPath(); c.arc(pkX, specBase + 1, 1.8, 0, TAU); c.fill();
+
+        // ---- 两段式状态：过载时平滑推进 specOdMix，退出后反向扫回原版 ----
+        var odTgt = vz.over ? 1 : 0; // 直接读原始 viz.over，减少动态模式下同样能切到虹彩光丝（静态呈现）
+        if (reduceMotion) {
+          specOdMix = odTgt;
+        } else {
+          var kOd = 1 - Math.exp(-sdt * (odTgt > specOdMix ? 11 : 9));
+          specOdMix += (odTgt - specOdMix) * kOd;
+          if (Math.abs(odTgt - specOdMix) < 0.01) specOdMix = odTgt;
         }
-        // 面板底沿灯带
-        c.fillStyle = css(pal.obsB, 0.4 + sk * 0.3);
-        c.fillRect(w * 0.3, panelBot - 2.6, w * 0.4, 1.4);
-        // 扫描线：缓慢上扫过面板
-        var scanY = topY + ((ft * 0.42) % 1) * panelH;
-        c.fillStyle = css(pal.star, 0.1 + ek * 0.12);
-        c.fillRect(0, scanY, w, 1.4);
-        // 军鼓故障闪条
-        if (sk > 0.22) {
-          var gy = topY + panelH * (0.16 + 0.66 * rnd(Math.floor(time * 16) * 3.3));
-          c.fillStyle = css(pal.obsB, (sk - 0.22) * 0.55);
-          c.fillRect(w * 0.03, gy, w * 0.94, 2.4);
+
+        if (specOdMix <= 0.002) {
+          drawCyberSpec();
+        } else if (specOdMix >= 0.998) {
+          drawIriSpec();
+        } else {
+          // 相变扫线：左侧（已扫过）=虹彩光丝，右侧（未扫到）=原版赛博音谱；进入左→右，退出右→左
+          var sweepX = Math.round(w * specOdMix);
+          var sy = topY - 10;
+          c.save();
+          c.beginPath(); c.rect(0, 0, sweepX, h); c.clip();
+          drawIriSpec();
+          c.restore();
+          c.save();
+          c.beginPath(); c.rect(sweepX, 0, w - sweepX, h); c.clip();
+          drawCyberSpec();
+          c.restore();
+          var envS = Math.sin(Math.PI * specOdMix);
+          c.save();
+          var gs = c.createLinearGradient(sweepX - 30, 0, sweepX + 30, 0);
+          gs.addColorStop(0, 'rgba(255,170,120,0)');
+          gs.addColorStop(0.4, 'rgba(255,214,170,' + (0.34 * envS).toFixed(3) + ')');
+          gs.addColorStop(0.5, 'rgba(255,255,255,' + (0.55 + 0.4 * envS).toFixed(3) + ')');
+          gs.addColorStop(0.6, 'rgba(170,196,255,' + (0.34 * envS).toFixed(3) + ')');
+          gs.addColorStop(1, 'rgba(170,196,255,0)');
+          c.fillStyle = gs;
+          c.fillRect(sweepX - 30, sy, 60, h - sy);
+          c.fillStyle = 'rgba(255,255,255,' + (0.15 + 0.7 * envS).toFixed(3) + ')';
+          c.fillRect(sweepX - 0.8, sy, 1.6, h - sy);
+          c.restore();
         }
-        c.restore();
       }
       // 2) 底鼓冲击波：一圈从画面中心向外扩的细环
       if (k1 > 0.03) {
@@ -6524,10 +6795,11 @@
       resetOrbTheme(theme);
       time = tSec; __bgFlowT = tSec * 0.8;
       speed = 320; flash = 0; shake = 0; overdriveTime = 0; combo = 6; energy = 72;
+      specOdMix = 0; specPeak = []; iriWavePrev = null; iriWaveCur = null; iriSmooth = []; iriPeak = [];
       player.x = W * 0.42; player.tx = player.x; player.y = H * 0.78; player.vx = 0; player.alive = true;
       bgParX = clamp((player.x / W - 0.5) * 2, -1, 1);
       __vizStubMusic('viz', function () {
-        return { kick: 0.75, snare: 0.45, hat: 0.5, arp: 0.6, lead: 0.35, bell: 0.4, tom: 0.2, bass: 0.65, pulse: 0.3, beat: 0.3, phase: 0.35, step: 5, bar: 0, energy: 0.62, over: 0 };
+        return { kick: 0.75, snare: 0.45, hat: 0.5, arp: 0.6, lead: 0.35, bell: 0.4, tom: 0.2, bass: 0.65, pulse: 0.3, beat: 0.3, phase: 0.35, step: 5, bar: 0, energy: 0.62, over: overdriveTime > 0 ? 1 : 0 };
       });
       __vizStubMusic('pulse', function () { return 0.35; });
       trail = [];
@@ -6562,6 +6834,12 @@
       score = 1280; best = 2048; scoreEl.textContent = '1280'; bestEl.textContent = '2048'; lvChip.textContent = 'LV ' + lv;
       comboChip.classList.add('on'); comboNum.textContent = '×6';
       draw(0.016);
+    },
+    overdrive: function (on, sec) {
+      overdriveTime = on ? (sec || 5) : 0;
+      try { Music.setOverdrive(!!on); } catch (eOd) {}
+      if (state === 'playing' || state === 'paused') draw(0.016);
+      return { overdriveTime: +overdriveTime.toFixed(2), mix: +specOdMix.toFixed(3) };
     },
     transitionShot: function (prevTheme, prevLv, newTheme, newLv, mix) {
       this.stage(newTheme, newLv, 12.5, 0);
@@ -6652,7 +6930,7 @@
       draw(0.016);
       return { shards: shards.length, nearFx: nearFx.length, impactFx: impactFx.length };
     },
-    info: function () { return { theme: themeKey, prev: themePrev, mix: +themeMix.toFixed(2), shape: orbShapeTo, level: level, tier: qTier, quality: qualityMode, dpr: dpr, reduceMotion: reduceMotion, musicHooked: !!__vizMusicOrig, allocs: __mkOffN, rush: +rushK.toFixed(2), rushOn: rushOn }; },
+    info: function () { return { theme: themeKey, prev: themePrev, mix: +themeMix.toFixed(2), shape: orbShapeTo, level: level, tier: qTier, quality: qualityMode, dpr: dpr, reduceMotion: reduceMotion, musicHooked: !!__vizMusicOrig, allocs: __mkOffN, rush: +rushK.toFixed(2), rushOn: rushOn, odMix: +specOdMix.toFixed(3), overdrive: overdriveTime > 0 }; },
     cacheInfo: function () { return { vignKeys: Object.keys(gradeCache.vignMap), bgKey: bgCache.key }; },
     dims: function () { return { w: W, h: H }; },
     pool: function () {
