@@ -149,7 +149,7 @@
   <div class="main">
     <div class="stagecol">
       <div class="phone">
-        <iframe id="game" src="index.html?debug=1" allow="autoplay; fullscreen" title="音谱实时预览"></iframe>
+        <iframe id="game" src="index.html?debug=1&v=29baf66" allow="autoplay; fullscreen" title="音谱实时预览"></iframe>
       </div>
       <div class="transport">
         <button id="playBtn" class="btn primary" type="button">▶ 开始试听</button>
@@ -404,7 +404,7 @@
     render();
     if (fallback) {
       fallbackReload = true;
-      frame.src = 'index.html?debug=1&spec=' + curV;
+      frame.src = 'index.html?debug=1&v=29baf66&spec=' + curV;
       return;
     }
     if (api('specVariant', v) === null) {
