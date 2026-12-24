@@ -30,7 +30,7 @@
     font: 700 10.5px/1 ui-monospace, "SFMono-Regular", Consolas, monospace; letter-spacing: 2.5px;
     color: #0b0b0d; background: #d9ff5a; padding: 6px 11px 5px; border-radius: 999px;
   }
-  .sub { color: #a3a2ab; font-size: 13px; line-height: 1.7; margin-bottom: 20px; max-width: 780px; }
+  .sub { color: #a3a2ab; font-size: 13px; line-height: 1.7; margin-bottom: 20px; max-width: 820px; }
   .sub b { color: #f5f4ef; font-weight: 700; }
   .main { display: flex; gap: 28px; align-items: flex-start; }
   .stagecol { flex: 0 0 auto; width: 386px; max-width: 100%; }
@@ -93,7 +93,7 @@
   .vicon { flex: 0 0 46px; width: 46px; height: 30px; color: #8f8ea0; transition: color .16s; }
   .vcard.on .vicon { color: #d9ff5a; }
   .vmeta { flex: 1 1 auto; min-width: 0; }
-  .vname { display: flex; align-items: center; gap: 7px; font-size: 14.5px; font-weight: 700; color: #f7f6f1; letter-spacing: .2px; }
+  .vname { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; font-size: 14.5px; font-weight: 700; color: #f7f6f1; letter-spacing: .2px; }
   .vdesc { margin-top: 3px; font-size: 11.5px; line-height: 1.5; color: #9695a1; }
   .vsw { display: inline-flex; gap: 3px; margin-left: 2px; vertical-align: middle; }
   .vsw i { width: 8px; height: 8px; border-radius: 50%; display: block; }
@@ -102,6 +102,7 @@
     color: #0b0b0d; background: #d9ff5a; border: 1px solid transparent;
   }
   .vbadge.cur { color: #a3a2ab; background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.1); }
+  .vbadge.new { color: #0b0b0d; background: #7df0ff; }
   .chips { display: flex; flex-wrap: wrap; gap: 7px; }
   .chip {
     display: inline-flex; align-items: center; gap: 6px; padding: 8px 13px; border-radius: 999px;
@@ -116,8 +117,12 @@
     color: #0b0b0d; background: #d9ff5a; border-color: #d9ff5a;
   }
   .chip.on small { color: rgba(11,11,13,.62); }
+  .chip.od-on { background: #ffb347; border-color: #ffb347; }
   .boost-dot { width: 7px; height: 7px; border-radius: 50%; background: #6b6a77; }
   .chip.on .boost-dot { background: #0b0b0d; }
+  .rules { margin: 0; padding-left: 16px; font-size: 11.5px; line-height: 1.75; color: #93929e; }
+  .rules b { color: #e9e8e2; font-weight: 700; }
+  .rules code { font: 700 10.5px/1 ui-monospace, Consolas, monospace; color: #d9ff5a; }
   .adopt { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
   .adopt .btn { padding: 11px 22px; }
   #adoptState { font-size: 12px; color: #8c8b96; line-height: 1.5; }
@@ -139,7 +144,7 @@
     <h1>音谱试音室</h1>
     <span class="lab-tag">SPECTRUM LAB</span>
   </div>
-  <p class="sub">已按新配色重做全部 A–E 五套音谱：统一的悬浮玻璃底座、各自独立的现代色板与材质。<b>点选方案即可即时切换</b>，右侧「试听曲目」和「演奏强度」可看它在不同主题、不同密度下的表现；满意后点「采用此方案」，正式游戏就会沿用。</p>
+  <p class="sub">已整理为 <b>4 个方案</b>：0 现版 / A 果冻光谱 / E 虹彩光丝 / <b>F 两段式（普通时刻=果冻光谱，过载时刻=虹彩光丝）</b>。所有方案都改为<b>主画布全分辨率前景层</b>，按 LV 1→12 同步强度、密度与动态，并与操作区边距、底部命中线、16 步拍格对齐。<b>点选方案即可即时切换</b>；右侧可切换「时刻状态」「试听曲目（LV）」和「演奏强度」，满意后点「采用此方案」。</p>
 
   <div class="main">
     <div class="stagecol">
@@ -155,25 +160,40 @@
 
     <div class="side">
       <section class="card">
-        <div class="card-h"><span>音谱方案</span><span class="dim">0 现版 · A–E 新配色全部重做</span></div>
+        <div class="card-h"><span>音谱方案</span><span class="dim">0 / A / E / F · 已删除 B、C、D</span></div>
         <div class="variants" id="variants"></div>
       </section>
 
       <section class="card">
-        <div class="card-h"><span>试听曲目</span><span class="dim">不同主题 / 曲风 / 编曲密度</span></div>
+        <div class="card-h"><span>时刻状态</span><span class="dim">两段式 F：普通=果冻，过载=虹彩</span></div>
+        <div class="chips" id="ods"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-h"><span>试听曲目（LV）</span><span class="dim">LV 越高音谱越密 / 越强 / 越快；LV12 起封顶</span></div>
         <div class="chips" id="themes"></div>
       </section>
 
       <section class="card">
-        <div class="card-h"><span>演奏强度</span><span class="dim">影响编曲层数与声部能量</span></div>
+        <div class="card-h"><span>演奏强度</span><span class="dim">编曲层数与声部能量（不影响 LV 规则）</span></div>
         <div class="chips" id="boosts"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-h"><span>规则速览</span><span class="dim">方案 / 时刻 / LV / 对齐</span></div>
+        <ul class="rules">
+          <li><b>方案</b>：0 现版斜切刻度柱（主题色）；1 果冻光谱；2 虹彩光丝；3 两段式 = 普通时刻果冻光谱 ↔ 过载时刻虹彩光丝（相变扫线切换）。</li>
+          <li><b>普通 / 过载时刻</b>：普通时刻按各方案常态绘制；过载时刻（游戏中「过载」持续 5 秒，本页用「过载时刻」预览）两段式 F 在约 0.3–0.5 秒内扫线切到虹彩光丝，结束后扫回果冻，其余方案保持本色。</li>
+          <li><b>LV 规则</b>：<code>u = clamp((LV-1)/11, 0, 1)</code>。高度上限 <b>60%→100%</b>；密度：现版柱 10→28、果冻柱 11→29、虹彩采样点 48→88 / 微柱 14→32；辉光 <b>45%→100%</b>；响应速度 <b>72%→100%</b>；抖动、故障重影、触发亮点等细节随 u 逐级出现。</li>
+          <li><b>画面匹配</b>：音谱与方块/光点同坐标系同 DPR（主画布直接绘制，不经过 0.5× 背景层）；左右 12px = 操作区/方块生成边距；基线 = 方块触底命中线（<code>H-6</code>）；16 步拍格刻度与拍点游标和场景小节扫光同相位；全幅贴底、无悬浮圆角卡片。</li>
+        </ul>
       </section>
 
       <section class="card adopt">
         <button id="adoptBtn" class="btn primary" type="button">采用此方案</button>
         <span id="adoptState"></span>
       </section>
-      <div class="foot">说明：本页只改动本地偏好（localStorage），不影响代码默认值；采用后直接打开正式页面即生效。若预览画面里的按钮没响应，请直接点击预览画面任意处启用声音。</div>
+      <div class="foot">说明：本页只改动本地偏好（localStorage），不影响代码默认值；采用后直接打开正式页面即生效（旧版 5 会自动映射为新版 2）。若预览画面里的按钮没响应，请直接点击预览画面任意处启用声音。</div>
     </div>
   </div>
 </div>
@@ -182,18 +202,18 @@
 (function () {
   'use strict';
   var VARIANTS = [
-    { id: 0, tag: '0', name: '斜切刻度柱', colors: ['#00d9ff', '#ff4fd8', '#b9c4ff'], desc: '现版（随主题变色）：28 根斜切霓虹柱 + 峰值标尺 + 相位游标 + 故障重影',
+    { id: 0, tag: '0', name: '斜切刻度柱', colors: ['#00d9ff', '#ff4fd8', '#b9c4ff'], desc: '现版（随主题变色）：10→28 根斜切霓虹柱 + 峰值双翼标尺 + 相位游标 + 故障重影；LV 越高柱越密越高，贴底对齐拍格',
       icon: '<svg viewBox="0 0 46 30"><g fill="currentColor"><path d="M4 26V15l2-2h3v13z" opacity=".5"/><path d="M10 26V9l2-2h3v19z" opacity=".75"/><path d="M16 26V5l2-2h3v23z"/><path d="M22 26V10l2-2h3v18z" opacity=".85"/><path d="M28 26V14l2-2h3v14z" opacity=".65"/><path d="M34 26V18l2-2h3v10z" opacity=".45"/></g></svg>' },
-    { id: 1, tag: 'A', name: '果冻光谱', colors: ['#FF7C56', '#FFE35C', '#46E6C4'], desc: '圆润果冻胶囊柱：珊瑚→琥珀→柠檬→薄荷纵向渐变，顶部白帽高光 + 白点峰值',
+    { id: 1, tag: 'A', name: '果冻光谱', colors: ['#FF7C56', '#FFE35C', '#46E6C4'], desc: '普通时刻：11→29 根圆润果冻胶囊柱，珊瑚→琥珀→柠檬→薄荷纵向渐变，白帽高光 + 悬浮白点峰值；LV 越高越密越亮',
       icon: '<svg viewBox="0 0 46 30"><g fill="currentColor"><rect x="4" y="20" width="5" height="6" rx="2.5" opacity=".55"/><rect x="11" y="15" width="5" height="11" rx="2.5" opacity=".75"/><rect x="18" y="4" width="5" height="22" rx="2.5"/><rect x="25" y="8" width="5" height="18" rx="2.5" opacity=".9"/><rect x="32" y="13" width="5" height="13" rx="2.5" opacity=".7"/><circle cx="20.5" cy="5" r="1.4"/><circle cx="27.5" cy="9" r="1.4"/></g></svg>' },
-    { id: 2, tag: 'B', name: '液态铬山', colors: ['#9FE8FF', '#F5F6FF', '#FFD6E6'], desc: '全息铬金属双层山脊：珠光渐变描边 + 液态填充 + 镜面峰顶高光，小节扫光掠过',
-      icon: '<svg viewBox="0 0 46 30"><path d="M3 27l6-8 5 4 5-12 5 9 5-11 5 12 4-5 5 7v3H3z" fill="currentColor" opacity=".22"/><path d="M3 27l6-8 5 4 5-12 5 9 5-11 5 12 4-5 5 7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"/><circle cx="19" cy="11" r="1.3" fill="currentColor"/><circle cx="29" cy="9" r="1.3" fill="currentColor"/></svg>' },
-    { id: 3, tag: 'C', name: '极光热图', colors: ['#FF6A88', '#FFD75E', '#5BD8FF'], desc: '圆角玻璃马赛克瀑布：每个频段独立色相（低珊瑚→高天蓝），横向滚动回放最近约 2 秒能量',
-      icon: '<svg viewBox="0 0 46 30"><g fill="currentColor"><rect x="5" y="22" width="4" height="4" rx="1.4" opacity=".95"/><rect x="10" y="22" width="4" height="4" rx="1.4" opacity=".8"/><rect x="10" y="16" width="4" height="4" rx="1.4" opacity=".5"/><rect x="15" y="22" width="4" height="4" rx="1.4" opacity=".9"/><rect x="15" y="16" width="4" height="4" rx="1.4" opacity=".7"/><rect x="15" y="10" width="4" height="4" rx="1.4" opacity=".4"/><rect x="20" y="16" width="4" height="4" rx="1.4" opacity=".95"/><rect x="20" y="10" width="4" height="4" rx="1.4" opacity=".6"/><rect x="25" y="22" width="4" height="4" rx="1.4" opacity=".8"/><rect x="25" y="16" width="4" height="4" rx="1.4" opacity=".75"/><rect x="25" y="4" width="4" height="4" rx="1.4" opacity=".5"/><rect x="30" y="16" width="4" height="4" rx="1.4" opacity=".9"/><rect x="30" y="10" width="4" height="4" rx="1.4" opacity=".65"/><rect x="35" y="22" width="4" height="4" rx="1.4" opacity=".75"/><rect x="35" y="16" width="4" height="4" rx="1.4" opacity=".95"/><rect x="35" y="10" width="4" height="4" rx="1.4" opacity=".75"/><rect x="35" y="4" width="4" height="4" rx="1.4" opacity=".5"/></g></svg>' },
-    { id: 4, tag: 'D', name: '日冕反应堆', colors: ['#FFE45E', '#FF8A3D', '#FF4D6D'], desc: '柠檬→琥珀→玫红放射日冕柱 + 白热太阳核心，底鼓冲击波扩散，外圈虚线环缓慢旋转',
-      icon: '<svg viewBox="0 0 46 30"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M23 27V9M18 27l-3-12M13 27l-6-8M28 27l3-12M33 27l6-8" opacity=".85"/></g><path d="M8 17a17 17 0 0 1 30 0" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2 3" opacity=".55"/><circle cx="23" cy="27" r="2.8" fill="currentColor"/></svg>' },
-    { id: 5, tag: 'E', name: '虹彩光丝', colors: ['#FF7AD9', '#6FB6FF', '#B9FF66'], desc: '粉→紫→蓝→薄荷→青柠渐变丝带波形：玻璃填充 + 余辉 + 军鼓撞色重影 + 圆角微柱',
-      icon: '<svg viewBox="0 0 46 30"><path d="M3 15c4-10 6 10 10 0s6 10 10 0 6 10 10 0 5-8 10-2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><g fill="currentColor" opacity=".7"><rect x="6" y="24" width="2.4" height="4" rx="1.2"/><rect x="11" y="22" width="2.4" height="6" rx="1.2"/><rect x="16" y="25" width="2.4" height="3" rx="1.2"/><rect x="21" y="23" width="2.4" height="5" rx="1.2"/><rect x="26" y="26" width="2.4" height="2" rx="1.2"/><rect x="31" y="23" width="2.4" height="5" rx="1.2"/><rect x="36" y="25" width="2.4" height="3" rx="1.2"/></g></svg>' }
+    { id: 2, tag: 'E', name: '虹彩光丝', colors: ['#FF7AD9', '#6FB6FF', '#B9FF66'], desc: '普通时刻：粉→紫→蓝→薄荷→青柠渐变丝带波形，余辉 + 军鼓撞色重影 + 圆角微柱；采样点 48→88、微柱 14→32 随 LV 递增',
+      icon: '<svg viewBox="0 0 46 30"><path d="M3 15c4-10 6 10 10 0s6 10 10 0 6 10 10 0 5-8 10-2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><g fill="currentColor" opacity=".7"><rect x="6" y="24" width="2.4" height="4" rx="1.2"/><rect x="11" y="22" width="2.4" height="6" rx="1.2"/><rect x="16" y="25" width="2.4" height="3" rx="1.2"/><rect x="21" y="23" width="2.4" height="5" rx="1.2"/><rect x="26" y="26" width="2.4" height="2" rx="1.2"/><rect x="31" y="23" width="2.4" height="5" rx="1.2"/><rect x="36" y="25" width="2.4" height="3" rx="1.2"/></g></svg>' },
+    { id: 3, tag: 'F', name: '两段式 · 果冻 ↔ 虹彩', colors: ['#FFB45A', '#FF7AD9', '#6FB6FF'], desc: '普通时刻 = 果冻光谱；过载时刻 = 虹彩光丝（相变扫线约 0.3–0.5s 切换，结束扫回）。两种形态共用同一 LV 规则与对齐基线',
+      icon: '<svg viewBox="0 0 46 30"><g fill="currentColor"><rect x="5" y="17" width="4" height="9" rx="2" opacity=".85"/><rect x="11" y="11" width="4" height="15" rx="2"/><rect x="17" y="15" width="4" height="11" rx="2" opacity=".75"/></g><path d="M22 15c3-7 5 7 8 0s4 6 7 0 4 4 6 2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="30" cy="15" r="1.4"/></svg>' }
+  ];
+  var ODS = [
+    { v: 0, name: '普通时刻', sub: '常态' },
+    { v: 1, name: '过载时刻', sub: '5s' }
   ];
   var THEMES = [
     { key: 'star', name: '星夜', lv: 1 }, { key: 'neon', name: '霓虹', lv: 2 },
@@ -213,22 +233,30 @@
   var hintEl = document.getElementById('hint');
   var nowLabel = document.getElementById('nowLabel');
   var variantsEl = document.getElementById('variants');
+  var odsEl = document.getElementById('ods');
   var themesEl = document.getElementById('themes');
   var boostsEl = document.getElementById('boosts');
   var adoptBtn = document.getElementById('adoptBtn');
   var adoptState = document.getElementById('adoptState');
 
+  function normSpecLocal(v) {
+    v = parseInt(v, 10);
+    if (isNaN(v)) return null;
+    if (v === 5) return 2; // 旧版 E
+    return (v >= 0 && v <= 3) ? v : null;
+  }
   var adopted = -1, hasAdopt = false;
   try {
     var rawSpec = localStorage.getItem('rolling_light_spec');
     if (rawSpec !== null) {
-      var st0 = parseInt(rawSpec, 10);
-      if (st0 >= 0 && st0 <= 5) { adopted = st0; hasAdopt = true; }
+      var st0 = normSpecLocal(rawSpec);
+      if (st0 !== null) { adopted = st0; hasAdopt = true; }
     }
   } catch (e0) {}
-  var curV = hasAdopt ? adopted : 1;
+  var curV = hasAdopt ? adopted : 3;
   var curLv = 2;
   var curBoost = 6;
+  var curOd = false;
   var inited = false;
   var fallback = false;
   var fallbackReload = false;
@@ -266,6 +294,7 @@
       var badges = '';
       if (hasAdopt && v.id === adopted) badges += '<span class="vbadge">采用中</span>';
       if (v.id === 0) badges += '<span class="vbadge cur">现版</span>';
+      if (v.id === 3) badges += '<span class="vbadge new">两段式</span>';
       vh += '<div class="vcard' + on + '" data-v="' + v.id + '">' +
         '<span class="vtag">' + v.tag + '</span>' +
         '<span class="vicon">' + v.icon + '</span>' +
@@ -273,6 +302,15 @@
         '<span class="vdesc">' + v.desc + '</span></span></div>';
     }
     variantsEl.innerHTML = vh;
+    // 时刻状态
+    var oh = '';
+    for (var oi = 0; oi < ODS.length; oi++) {
+      var o = ODS[oi];
+      var oOn = (o.v === 1) === curOd;
+      oh += '<button type="button" class="chip' + (oOn ? (' on' + (o.v === 1 ? ' od-on' : '')) : '') + '" data-od="' + o.v + '">' +
+        o.name + '<small>' + o.sub + '</small></button>';
+    }
+    odsEl.innerHTML = oh;
     // 主题列表
     var th = '';
     for (var j = 0; j < THEMES.length; j++) {
@@ -291,7 +329,7 @@
     boostsEl.innerHTML = bh;
     // 当前文案
     var cv = variantById(curV), ct = themeByLv(curLv);
-    nowLabel.innerHTML = '预览 <b>' + cv.tag + ' · ' + cv.name + '</b> / ' + ct.name;
+    nowLabel.innerHTML = '预览 <b>' + cv.tag + ' · ' + cv.name + '</b> / ' + ct.name + (curOd ? ' / 过载' : '');
     if (hasAdopt) {
       var av = variantById(adopted);
       adoptState.textContent = '当前已采用：' + av.tag + ' · ' + av.name + '（正式游戏生效）';
@@ -317,7 +355,7 @@
     if (on) {
       playBtn.classList.add('playing');
       hintEl.className = 'hint playing';
-      hintEl.textContent = '♪ 正在播放：真实合成音乐驱动音谱。点选方案 / 主题会立即切换。';
+      hintEl.textContent = '♪ 正在播放：真实合成音乐驱动音谱' + (inf.od ? '（过载时刻预览中）' : '') + '。点选方案 / 时刻 / 曲目会立即切换。';
     } else {
       playBtn.classList.remove('playing');
       hintEl.className = 'hint';
@@ -336,7 +374,7 @@
       render();
       return;
     }
-    var inf = api('auditionStart', curLv, curBoost);
+    var inf = api('auditionStart', curLv, curBoost, curOd);
     if (!inf) {
       fallback = true;
       render();
@@ -380,14 +418,21 @@
     curLv = lv;
     render();
     if (fallback) return;
-    if (!api('auditionSet', curLv, curBoost)) { fallback = true; render(); return; }
+    if (!api('auditionSet', curLv, curBoost, curOd)) { fallback = true; render(); return; }
     refreshStatus();
   }
   function selectBoost(b) {
     curBoost = b;
     render();
     if (fallback) return;
-    if (!api('auditionSet', curLv, curBoost)) { fallback = true; render(); return; }
+    if (!api('auditionSet', curLv, curBoost, curOd)) { fallback = true; render(); return; }
+    refreshStatus();
+  }
+  function selectOd(on) {
+    curOd = !!on;
+    render();
+    if (fallback) return;
+    if (!api('auditionOverdrive', curOd)) { fallback = true; render(); return; }
     refreshStatus();
   }
 
@@ -397,6 +442,13 @@
     if (!el || el === variantsEl) return;
     var v = parseInt(el.getAttribute('data-v'), 10);
     if (!isNaN(v)) selectVariant(v);
+  });
+  odsEl.addEventListener('click', function (e) {
+    var el = e.target;
+    while (el && el !== odsEl && !el.getAttribute('data-od')) el = el.parentNode;
+    if (!el || el === odsEl) return;
+    var o = parseInt(el.getAttribute('data-od'), 10);
+    if (!isNaN(o)) selectOd(o === 1);
   });
   themesEl.addEventListener('click', function (e) {
     var el = e.target;
@@ -423,7 +475,7 @@
     if (inf.playing && inf.ctx === 'running') {
       api('auditionStop');
     } else {
-      api('auditionPlay', curLv, curBoost);
+      api('auditionPlay', curLv, curBoost, curOd);
     }
     setTimeout(refreshStatus, 160);
     setTimeout(refreshStatus, 600);
